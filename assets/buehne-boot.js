@@ -7,6 +7,8 @@
 (function () {
 "use strict";
 var B = 480, H = 360, TAKT = 1000 / 30, GNADE = 1500;
+// Wie lange ein Block zu sehen ist. Bei "full" zaehlen Bilder statt Bloecke.
+var DAUER = { slow: 1600, medium: 800 };
 var DE = DATEN.deutsch, E = DATEN.buehne.b / B;
 function wort(de, en) { return DE ? de : en; }
 function neu(n, a, e) {
@@ -25,7 +27,7 @@ var NS = "http://www.w3.org/2000/svg";
 var marken = document.body.appendChild(document.createElementNS(NS, "svg"));
 marken.id = "marken";
 var buehne = neu("div", { id: "buehne" }, document.body);
-buehne.style.cssText = "left:" + DATEN.buehne.x + "px;width:" + DATEN.buehne.b + "px;height:" + DATEN.buehne.h
+buehne.style.cssText = "left:" + DATEN.buehne.x + "px;top:" + DATEN.buehne.y + "px;width:" + DATEN.buehne.b + "px;height:" + DATEN.buehne.h
   + "px;font-size:" + 16 * E + "px";
 function leinwand() { var c = neu("canvas", {}, buehne); return { el: c, x: c.getContext("2d") }; }
 var spurbild = leinwand(), figurbild = leinwand();
@@ -35,34 +37,44 @@ var frage = neu("div", { id: "frage", hidden: "" }, buehne);
 var feld = neu("input", { type: "text", autocomplete: "off", "aria-label": wort("Antwort", "Answer") }, frage);
 neu("button", { type: "button", text: "OK" }, frage).addEventListener("click", antworte);
 
+var hinweis = neu("div", { id: "hinweis", hidden: "" }, buehne);
+if (DATEN.uebersprungen.length) buehne.title = DATEN.uebersprungen.join("\n");
+
+// Vier Knoepfe und das Tempo. Mehr steht hier mit Absicht nicht.
+var eng = DATEN.buehne.b < 350;
 var leiste = neu("div", { id: "leiste" }, document.body);
-leiste.style.cssText = "left:" + DATEN.buehne.x + "px;width:" + DATEN.buehne.b + "px;top:" + (DATEN.buehne.h + 7) + "px";
+leiste.style.cssText = "left:" + DATEN.buehne.x + "px;width:" + DATEN.buehne.b + "px;top:" + (DATEN.buehne.y + DATEN.buehne.h + 8) + "px";
 var ZEICHEN = {
   start: "<path d='M3 1.5V15' stroke='#2b3440' stroke-width='1.6' stroke-linecap='round'/><path d='M3.8 2.2h9.7l-2.6 3.4 2.6 3.4H3.8z' fill='#3a9a4b'/>",
   pause: "<path d='M4 3h3v10H4zM9 3h3v10H9z' fill='currentColor'/>",
   weiter: "<path d='M4 2.5 13 8l-9 5.5z' fill='currentColor'/>",
-  schritt: "<path d='M2.5 3 9.5 8l-7 5zM11 3h2.4v10H11z' fill='currentColor'/>",
-  stopp: "<path d='M3.5 3.5h9v9h-9z' fill='#c23b32'/>"
+  vor: "<path d='M2.5 3 9.5 8l-7 5zM11 3h2.4v10H11z' fill='currentColor'/>",
+  zurueck: "<path d='M13.5 3 6.5 8l7 5zM5 3H2.6v10H5z' fill='currentColor'/>",
+  neu: "<path d='M4.1 4.6A5.3 5.3 0 1 1 2.7 8.4' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round'/><path d='M1.9 1.9v4.6h4.6z' fill='currentColor'/>"
 };
+function bildchen(n) { return "<svg viewBox='0 0 16 16'>" + ZEICHEN[n] + "</svg>"; }
 function knopf(name, titel, tu) {
   var k = neu("button", { type: "button", title: titel, "aria-label": titel, "data-tu": name }, leiste);
-  k.innerHTML = "<svg viewBox='0 0 16 16'>" + ZEICHEN[name] + "</svg>";
+  if (ZEICHEN[name]) k.innerHTML = bildchen(name);
   k.addEventListener("click", tu);
   return k;
 }
-var kStart = knopf("start", wort("Von vorn starten", "Start from the beginning"), function () { nimm(); starte(false); });
-var kPause = knopf("pause", wort("Anhalten", "Pause"), function () { nimm(); if (Z.z === "lauf") Z.z = "pause"; else weiter(); });
-var kSchritt = knopf("schritt", wort("Einen Block weiter", "One block"), function () { nimm(); einzeln(); });
-var kStopp = knopf("stopp", wort("Stopp", "Stop"), function () { nimm(); stoppe(); });
+var kHaupt = knopf("haupt", "", function () { nimm(); if (Z.z === "lauf") Z.z = "pause"; else weiter(); });
+if (!eng) kHaupt.className = "breit";
+var kZurueck = knopf("zurueck", wort("Einen Block zurück", "One block back"), function () { nimm(); zurueck(); });
+knopf("vor", wort("Einen Block weiter", "One block forward"), function () { nimm(); einzeln(); });
+var kNeu = knopf("neu", wort("Zurück zum Anfang", "Back to the beginning"), function () { nimm(); anfang(); });
+var TEMPI = [["slow", wort("Langsam", "Slow"), wort("Block für Block, zum Mitsprechen", "Block by block, to talk along")],
+             ["medium", wort("Mittel", "Medium"), wort("Block für Block, zum Zusehen", "Block by block, to watch")],
+             ["full", wort("Schnell", "Fast"), wort("So schnell wie in Scratch", "As fast as Scratch")]];
 var tempo = neu("div", { id: "tempo", role: "group", "aria-label": wort("Tempo", "Speed") }, leiste);
-var TEMPI = [["block", wort("Block", "Block"), wort("Block für Block", "Block by block")],
-             [0.5, "½×", wort("Halbes Tempo", "Half speed")], [1, "1×", wort("Volles Tempo", "Full speed")]];
-var tKnoepfe = TEMPI.map(function (t) {
+var tKnoepfe = TEMPI.map(function (t, i) {
   var k = neu("button", { type: "button", text: t[1], title: t[2] }, tempo);
-  k.addEventListener("click", function () { nimm(); Z.t = t[0]; });
+  // Auf schmalen Buehnen steht nur das geltende Tempo da und wechselt reihum.
+  k.addEventListener("click", function () { nimm(); Z.t = eng ? TEMPI[(i + 1) % 3][0] : t[0]; rest = 0; });
   return k;
 });
-var stand = neu("div", { id: "stand" }, leiste);
+if (eng) tempo.className = "eng";
 // Ein Druck auf einen Knopf nimmt der Buehne die Tasten nicht weg.
 leiste.addEventListener("pointerdown", function (e) { e.preventDefault(); window.focus(); });
 leiste.addEventListener("mousedown", function (e) { e.preventDefault(); });
@@ -118,28 +130,51 @@ var folgt = false, zielN = 0, letzte = 0, abgelehnt = "", endeUm = -1e9, vorher 
 function lebt() { return W.b_lebt() !== 0; }
 function zufall() { return Math.floor(Math.random() * 4294967295); }
 
+// Wo die letzten Bloecke begannen. Zurueck heisst: bis dahin neu rechnen.
+var pfad = [];
+function merke() { pfad.push(W.b_n()); if (pfad.length > 4000) pfad = pfad.slice(2000); }
+
 function bereit() {
   W.b_zurueck();
-  Z.r = ""; Z.z = "bereit"; Z.t = DATEN.tempo; buch = []; gelesen = 0; folgt = false; loslassen();
+  Z.r = ""; Z.z = "bereit"; buch = []; gelesen = 0; pfad = []; folgt = false;
 }
+function kennung() { return zufall().toString(36); }
+// Wie `bereit`, aber von Hand: Das Pult nimmt den Saal dabei mit.
+function anfang() { bereit(); haelt = {}; Z.r = kennung(); }
 function starte(pause) {
-  Z.r = zufall().toString(36); Z.s = DATEN.saat == null ? zufall() : DATEN.saat;
-  Z.z = pause ? "pause" : "lauf"; buch = []; gelesen = 0; rest = 0; folgt = false;
+  Z.r = kennung(); Z.s = DATEN.saat == null ? zufall() : DATEN.saat;
+  Z.z = pause ? "pause" : "lauf"; buch = []; gelesen = 0; pfad = []; folgt = false;
+  rest = DAUER[Z.t] || 0;   // Der erste Block kommt sofort.
   W.b_flagge(Z.s);
-  haelt = {};
+  // typstage stellt einen Start manchmal zweimal zu; was gedrueckt ist, bleibt es.
+  for (var t in haelt) notiere(["t", t, 1]);
 }
 function stoppe() {
   if (Z.z !== "lauf" && Z.z !== "pause") return;
   notiere(["h"]); Z.z = "ende"; endeUm = performance.now();
 }
-function weiter() { if (Z.z === "pause") Z.z = "lauf"; else if (Z.z !== "lauf") starte(false); }
+function weiter() { if (Z.z === "pause") { Z.z = "lauf"; rest = DAUER[Z.t] || 0; } else if (Z.z !== "lauf") starte(false); }
+function zurueck() {
+  if (!pfad.length) return;
+  zielN = pfad.pop();
+  buch = buch.filter(function (e) { return e[0] <= zielN && e[1] !== "h"; });
+  W.b_flagge(Z.s); gelesen = 0; haelt = {};
+  nachrechnen();
+  Z.z = "pause";
+}
 // Ein Block. Wartezeiten vergehen dabei sofort, denn an ihnen gibt es nichts
 // zu sehen; nach fuenf Minuten Programmzeit ohne Block ist Schluss.
 function einBlock() {
   for (var bilder = 0; bilder < 9000;) {
+    merke();
     var e = W.b_mikro();
-    if (e === 1) return;
-    if (e === 0) { if (!lebt()) Z.z = "ende"; return; }
+    if (e === 1) {
+      // Wer gleitet, kommt noch an, bevor der naechste Block dran ist.
+      while (bilder++ < 90000 && W.b_gleitet()) W.b_mikro();
+      return;
+    }
+    pfad.pop();
+    if (e === 0) { if (!lebt()) { Z.z = "ende"; endeUm = performance.now(); } return; }
     if (e === 4) { bilder++; if (S && S.frage) return; }
   }
 }
@@ -150,7 +185,8 @@ function einzeln() {
 }
 function einBild() {
   for (;;) {
-    var e = W.b_mikro();
+    var n = W.b_n(), e = W.b_mikro();
+    if (e === 1) { pfad.push(n); if (pfad.length > 4000) pfad = pfad.slice(2000); }
     if (e === 4) return;
     if (e === 0) { if (!lebt()) { Z.z = "ende"; endeUm = performance.now(); } return; }
   }
@@ -186,7 +222,8 @@ function melden() {
 function folge(m) {
   if (!m || !m.r || m.r === abgelehnt) return;
   letzte = performance.now();
-  if (m.r !== Z.r) { Z.r = m.r; Z.s = m.s; buch = []; gelesen = 0; W.b_flagge(m.s); loslassen(); }
+  if (m.z === "bereit") { bereit(); Z.r = m.r; Z.t = m.t; folgt = true; zielN = 0; return; }
+  if (m.r !== Z.r) { pfad = []; Z.r = m.r; Z.s = m.s; buch = []; gelesen = 0; W.b_flagge(m.s); loslassen(); }
   else if (m.n < W.b_n()) { W.b_flagge(Z.s); gelesen = 0; }
   if (m.ab > buch.length) return;   // eine Luecke; das ganze Protokoll kommt gleich
   buch = buch.slice(0, m.ab).concat(m.buch);
@@ -290,19 +327,28 @@ function kostuem(x, f, k, px, py, dreh, groesse, spiegel) {
   x.drawImage(b, -m.b / 2, -m.h / 2, m.b, m.h);
   x.restore();
 }
+// Nach einem einzelnen Block gleitet die Figur an ihren neuen Ort, statt zu
+// springen, und der Strich waechst mit. Das ist nur gemalt: Die Maschine ist
+// schon da. `weg` geht von 0 bis 1.
+var gleiten = null, weg = 1;
+var ruhig = matchMedia("(prefers-reduced-motion: reduce)");
+function zwischen(a, b) { return a + (b - a) * weg; }
+function strich(x, s, p) {
+  x.lineCap = "round";
+  x.globalAlpha = s[2]; x.strokeStyle = x.fillStyle = s[1]; x.lineWidth = s[3];
+  x.beginPath();
+  if (p[0] === p[2] && p[1] === p[3]) { x.arc(p[0], p[1], s[3] / 2, 0, 7); x.fill(); }
+  else { x.moveTo(p[0], p[1]); x.lineTo(p[2], p[3]); x.stroke(); }
+  x.globalAlpha = 1;
+}
 function maleSpur() {
-  var x = spurbild.x;
+  var x = spurbild.x, bis = gleiten ? Math.min(gleiten.ab, spur.length) : spur.length;
   if (gemalt < 0) { x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, spurbild.el.width, spurbild.el.height); gemalt = 0; }
-  flaeche(x); x.lineCap = "round";
-  for (; gemalt < spur.length; gemalt++) {
+  flaeche(x);
+  for (; gemalt < bis; gemalt++) {
     var s = spur[gemalt];
-    if (s[0] === 1) { kostuem(x, s[1], s[2], s[3], s[4], s[5], s[6], s[7]); continue; }
-    var p = s[4];
-    x.globalAlpha = s[2]; x.strokeStyle = x.fillStyle = s[1]; x.lineWidth = s[3];
-    x.beginPath();
-    if (p[0] === p[2] && p[1] === p[3]) { x.arc(p[0], p[1], s[3] / 2, 0, 7); x.fill(); }
-    else { x.moveTo(p[0], p[1]); x.lineTo(p[2], p[3]); x.stroke(); }
-    x.globalAlpha = 1;
+    if (s[0] === 1) kostuem(x, s[1], s[2], s[3], s[4], s[5], s[6], s[7]);
+    else strich(x, s, s[4]);
   }
 }
 var altBlasen = "", altWerte = "", altMarken = "", altStand = "", altFrage = null;
@@ -311,16 +357,29 @@ function male() {
   var x = figurbild.x;
   x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, figurbild.el.width, figurbild.el.height);
   flaeche(x);
+  if (gleiten) for (var j = gleiten.ab; j < spur.length; j++) {
+    var s = spur[j], p = s[4];
+    if (s[0] === 0) strich(x, s, [p[0], p[1], zwischen(p[0], p[2]), zwischen(p[1], p[3])]);
+  }
   for (var i = S.figuren.length - 1; i >= 0; i--) {
     var f = S.figuren[i];
-    if (f.sichtbar) kostuem(x, i, f.kostuem, f.x, f.y, f.dreh, f.groesse, f.spiegel);
+    if (!f.sichtbar) continue;
+    var v = gleiten && gleiten.von[i].sichtbar ? gleiten.von[i] : f;
+    // Immer der kurze Weg herum.
+    var d = ((f.dreh - v.dreh) % 360 + 540) % 360 - 180;
+    kostuem(x, i, f.kostuem, zwischen(v.x, f.x), zwischen(v.y, f.y), f.dreh - d * (1 - weg), zwischen(v.groesse, f.groesse), f.spiegel);
   }
   maleBlasen();
   var w = S.variablen.filter(function (v) { return v.da; });
+  if (DATEN.lage) {
+    var h = S.figuren[0];
+    w = [[wort("x-Position", "x position"), h.x], [wort("y-Position", "y position"), h.y], [wort("Richtung", "direction"), h.richtung]]
+      .map(function (l) { return { name: l[0], anzeige: rund(l[1]), lage: 1 }; }).concat(w);
+  }
   var marke = JSON.stringify(w);
   if (marke !== altWerte) {
     altWerte = marke; werte.textContent = "";
-    w.forEach(function (v) { var d = neu("div", { text: v.name + " " }, werte); neu("b", { text: v.anzeige }, d); });
+    w.forEach(function (v) { var d = neu("div", { text: v.name + " " }, werte); neu("b", v.lage ? { text: v.anzeige, class: "lage" } : { text: v.anzeige }, d); });
   }
   if ((S.frage || null) !== altFrage) {
     altFrage = S.frage || null; frage.hidden = altFrage === null;
@@ -347,42 +406,56 @@ function maleBlasen() {
     d.style.top = Math.max(2, (H / 2 - b[4] - hh) * E - ho) + "px";
   });
 }
+var MASSE = DATEN.umrisse.map(function (u) {
+  var b = 0, h = 0;
+  u[3].replace(/L ?([\d.]+) ([\d.]+)/g, function (_, x, y) { b = Math.max(b, +x); h = Math.max(h, +y); });
+  return [b, h];
+});
 function maleMarken() {
-  var z = [];
-  if (Z.z === "lauf" && Z.t !== "block") z = S.zeilen;
-  else if (Z.z === "lauf" || Z.z === "pause") z = S.schritt ? [S.schritt] : [];
-  var marke = z.join();
+  var z = [], an = Z.z === "lauf" || Z.z === "pause";
+  if (Z.z === "lauf" && Z.t === "full") z = S.zeilen;
+  else if (an) z = S.schritt ? [S.schritt] : [];
+  // Bei vollem Tempo flackerte der Zaehler einer endlosen Schleife nur.
+  var l = an ? S.schleifen.filter(function (s) { return s[2] || Z.z === "pause" || Z.t !== "full"; }) : [];
+  var marke = z.join() + "|" + l.join(";");
   if (marke === altMarken) return;
   altMarken = marke; marken.textContent = "";
   z.forEach(function (n) { var p = paare[n - 1]; if (p) { marken.appendChild(p[0]); marken.appendChild(p[1]); } });
+  l.forEach(function (s) { if (paare[s[0] - 1]) durchlauf(s, DATEN.umrisse[s[0] - 1], MASSE[s[0] - 1]); });
 }
-function rund(z) { return String(Math.round(z * 10) / 10).replace(".", DE ? "," : "."); }
+// Im Fuss einer Schleife steht, der wievielte Durchlauf es ist.
+function durchlauf(s, u, m) {
+  var g = document.createElementNS(NS, "g"), r = document.createElementNS(NS, "rect"), t = document.createElementNS(NS, "text");
+  g.setAttribute("transform", "translate(" + u[0] + " " + u[1] + ") scale(" + u[2] + ")");
+  g.appendChild(r); g.appendChild(t); marken.appendChild(g);
+  var kurz = s[1] + (s[2] ? wort(" von ", " of ") + s[2] : "");
+  t.setAttribute("x", 14); t.setAttribute("y", m[1] - 9);
+  t.textContent = wort("Durchlauf ", "Round ") + kurz;
+  if (t.getComputedTextLength() > m[0] - 52) t.textContent = kurz;
+  r.setAttribute("x", 6); r.setAttribute("y", m[1] - 23.5); r.setAttribute("rx", 4);
+  r.setAttribute("width", t.getComputedTextLength() + 16); r.setAttribute("height", 19.5);
+}
+function rund(z) { return String(Math.round(z * 10) / 10).replace(".", DE ? "," : ".").replace("-", "\u2212"); }
 function maleStand() {
-  var f = S.figuren[0], t, lang, warnt = false;
-  if (S.meldung) { t = lang = wort("Ein Block ruft sich endlos selbst auf.", "A block calls itself forever."); warnt = true; }
-  else if (Z.z === "lauf" && DATEN.tasten.length && !folgt) {
-    if (document.hasFocus()) { t = wort("Tasten: Bühne", "Keys: stage"); lang = wort("Esc gibt die Tasten der Folie zurück", "Esc gives the keys back to the slides"); }
-    else { t = wort("Tasten: Folie", "Keys: slides"); lang = wort("Ein Klick auf die Bühne gibt ihr die Tasten", "Click the stage to give it the keys"); }
-  }
-  else {
-    t = "x " + rund(f.x) + "  y " + rund(f.y) + "  " + rund(f.richtung) + "°";
-    lang = wort("Ort und Richtung der Figur", "Position and direction of the figure");
-  }
-  var marke = [t, warnt, Z.z, Z.t].join("|");
+  var spielt = Z.z === "lauf" && DATEN.tasten.length > 0 && !folgt, da = document.hasFocus();
+  var t = S.meldung ? wort("Ein Block ruft sich endlos selbst auf.", "A block calls itself forever.")
+    : spielt && !da ? wort("Zum Steuern hier klicken", "Click here to take control") : "";
+  var marke = [t, Z.z, Z.t, spielt && da, pfad.length > 0].join("|");
   if (marke === altStand) return;
   altStand = marke;
-  stand.textContent = t; stand.title = DATEN.uebersprungen.join("\n") || lang; stand.className = warnt ? "warnt" : "";
-  var l = Z.z === "lauf";
-  kPause.innerHTML = "<svg viewBox='0 0 16 16'>" + (l ? ZEICHEN.pause : ZEICHEN.weiter) + "</svg>";
-  kPause.title = l ? wort("Anhalten", "Pause") : wort("Weiterlaufen", "Resume");
-  kPause.setAttribute("aria-label", kPause.title);
-  kPause.disabled = !l && Z.z !== "pause";
-  kStopp.disabled = !l && Z.z !== "pause";
+  hinweis.textContent = t; hinweis.hidden = !t;
+  buehne.className = spielt && da ? "steuert" : "";
+  var a = Z.z === "lauf" ? ["pause", wort("Pause", "Pause")] : Z.z === "pause" ? ["weiter", wort("Weiter", "Resume")] : ["start", "Start"];
+  kHaupt.innerHTML = bildchen(a[0]);
+  if (!eng) neu("span", { text: a[1] }, kHaupt);
+  kHaupt.title = a[1]; kHaupt.setAttribute("aria-label", a[1]);
+  kZurueck.disabled = !pfad.length;
+  kNeu.disabled = Z.z === "bereit";
   tKnoepfe.forEach(function (k, i) { k.setAttribute("aria-pressed", String(TEMPI[i][0] === Z.t)); });
 }
 
 // ── Takt ──────────────────────────────────────────────────────────────────
-var altMarke = "";
+var altMarke = "", altLauf = "";
 function takt(jetzt) {
   requestAnimationFrame(takt);
   // Nach einer Pause des Fensters wird nichts nachgeholt.
@@ -393,11 +466,27 @@ function takt(jetzt) {
     if (Z.z === "lauf" && performance.now() - letzte > 1000) { folgt = false; rest = 0; } else nachrechnen();
   } else if (Z.z === "lauf") {
     rest += dt;
-    var t = Z.t === "block" ? 350 : TAKT / Z.t;
-    while (rest >= t && Z.z === "lauf") { rest -= t; if (Z.t === "block") einBlock(); else einBild(); }
+    var t = DAUER[Z.t] || TAKT;
+    while (rest >= t && Z.z === "lauf") { rest -= t; if (DAUER[Z.t]) einBlock(); else einBild(); }
   }
   var marke = [W.b_n(), Z.z, Z.t, Z.r, folgt, buch.length, document.hasFocus()].join();
-  if (marke !== altMarke || malen) { altMarke = marke; malen = false; hole(); male(); }
+  if (marke !== altMarke) {
+    altMarke = marke;
+    var vor = S, ab = spur.length, ep = epoche, lauf = Z.r;
+    hole();
+    if (!vor || S.bloecke !== vor.bloecke || lauf !== altLauf) {
+      gleiten = vor && lauf === altLauf && S.bloecke === vor.bloecke + 1 && (Z.t !== "full" || Z.z === "pause") && !ruhig.matches
+        ? { von: vor.figuren, ab: ep === epoche ? ab : spur.length, um: jetzt, dauer: Z.t === "slow" ? 900 : 500 } : null;
+    }
+    altLauf = lauf; malen = true;
+  }
+  if (gleiten) {
+    var p = (jetzt - gleiten.um) / gleiten.dauer;
+    if (p >= 1) gleiten = null;
+    weg = gleiten ? p * p * (3 - 2 * p) : 1;
+    malen = true;
+  } else weg = 1;
+  if (malen && S) { malen = false; male(); }
   melden();
 }
 
@@ -436,5 +525,5 @@ lade().then(function () {
   // Fuer Pruefungen von aussen.
   window.buehne = { get stand() { return S; }, get lauf() { return { r: Z.r, s: Z.s, z: Z.z, t: Z.t, n: W.b_n(), folgt: folgt, buch: buch }; } };
   melde(0);
-}, function (e) { stand.textContent = wort("Die Bühne konnte nicht starten: ", "The stage could not start: ") + e.message; });
+}, function (e) { hinweis.hidden = false; hinweis.textContent = wort("Die Bühne konnte nicht starten: ", "The stage could not start: ") + e.message; });
 })();

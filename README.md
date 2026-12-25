@@ -55,7 +55,8 @@ Wichtige Angaben für `scratch-stage`:
 | `steps` | weitere Aufträge, etwa `((2, "step"), (3, "resume"))`; auch `"start"`, `"stop"`, `"pause"` |
 | `still` | Bild auf Papier: `auto` (Ende, bei endlosen Programmen nach 4 s), Sekunden oder `(blocks: 12)` |
 | `seed` | fester Startwert für Zufallszahlen |
-| `speed` | `1`, `0.5` oder `"block"` |
+| `speed` | `"slow"`, `"medium"` (Block für Block) oder `"full"` (wie Scratch); `auto` nimmt für kurze Programme `"medium"`, für lange, endlose und gesteuerte `"full"` |
+| `position` | `true` zeigt x, y und Richtung der Figur auf der Bühne |
 | `variables`, `monitors` | Startwerte und angezeigte Variablen |
 | `height`, `stage-width` | Größe; mehrere Skripte stehen nebeneinander, wenn sie so größer werden |
 | `unsupported` | `"error"` oder `"skip"` |
@@ -65,7 +66,10 @@ Die vollständige Liste steht über `scratch-stage` in `src/buehne.typ`.
 
 ## Bedienung
 
-- Knöpfe: Start, Anhalten, ein Block weiter, Stopp, Tempo (Block für Block, halb, voll).
+- Knöpfe: Start (danach Pause und Weiter), ein Block zurück, ein Block weiter, zurück zum Anfang.
+- Tempo: „Langsam“ und „Mittel“ führen Block für Block aus. Der Block ist umrandet, und die Figur gleitet
+  sichtbar an ihren neuen Ort. Wartezeiten entfallen dabei. „Schnell“ ist das Tempo von Scratch.
+- Im Fuß einer Schleife steht, der wievielte Durchlauf gerade läuft.
 - Solange ein Programm läuft und die Bühne den Fokus hat, gehören ihr die Tasten, die es benutzt. Alle anderen
   blättern wie sonst. `Esc` gibt auch die übrigen zurück, ein Klick auf die Bühne holt sie wieder. Endet ein
   Programm, blättern seine Tasten noch 1,5 Sekunden lang nicht.

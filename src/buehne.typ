@@ -13,7 +13,10 @@
 #let BREIT = 480
 #let HOCH = 360
 /// Platz fuer die Knoepfe unter der Buehne.
-#let LEISTE = 34pt
+#let LEISTE = 40pt
+/// Um so viel steht der Rahmen ringsum ueber, damit die Umrandung eines
+/// Blocks am Rand nicht abgeschnitten wird.
+#let UEBER = 5pt
 /// Zwischen Skripten, in Blocksts Einheiten: untereinander, nebeneinander, und
 /// was Blockst selbst dazwischen frei laesst und hier abgeschnitten wird.
 #let ABSTAND = 26
@@ -150,8 +153,12 @@
   place(top + left, dx: calc.max(2 * e, x), dy: calc.max(2 * e, y), inhalt)
 }
 
+#let lagetext(position, language) = if not position { () } else if language.starts-with("de") {
+  ("x-Position", "y-Position", "Richtung")
+} else { ("x position", "y position", "direction") }
+
 /// Die Buehne auf Papier, `breite` breit.
-#let standbild(zustand, last, figuren, breite, rahmen) = {
+#let standbild(zustand, last, figuren, breite, rahmen, lage: ()) = {
   let e = breite / BREIT
   let p(x, y) = ((BREIT / 2 + x) * e, (HOCH / 2 - y) * e)
   box(width: breite, height: HOCH * e, clip: true, fill: white, stroke: 1pt + rahmen, radius: 3pt, {
@@ -187,10 +194,13 @@
     }
     place(top + left, dx: 6 * e, dy: 6 * e, {
       set text(size: 15 * e, fill: TINTE)
-      stack(spacing: 4 * e, ..zustand.variablen.filter(v => v.da).map(v => box(
+      let h = zustand.figuren.first()
+      let orte = lage.zip((h.x, h.y, h.richtung)).map(((n, z)) => (name: n, farbe: rgb("#4c97ff"),
+        anzeige: str(calc.round(z, digits: 1)).replace(".", if lage.last() == "Richtung" { "," } else { "." })))
+      stack(spacing: 4 * e, ..(orte + zustand.variablen.filter(v => v.da)).map(v => box(
         fill: luma(96%), stroke: .8 * e + luma(75%), radius: 3 * e, inset: (x: 6 * e, y: 4 * e),
         grid(columns: 2, column-gutter: 7 * e, align: horizon, v.name,
-          box(fill: ROT, radius: 3 * e, inset: (x: 6 * e, y: 3 * e), text(fill: white, weight: "bold", v.anzeige))))))
+          box(fill: v.at("farbe", default: ROT), radius: 3 * e, inset: (x: 6 * e, y: 3 * e), text(fill: white, weight: "bold", v.anzeige))))))
     })
   })
 }
@@ -240,7 +250,11 @@
 ///   seconds in if it never ends; a number is a time in seconds;
 ///   `(blocks: 12)` stops after that many blocks.
 /// - `seed` fixes the random numbers, `auto` draws new ones for every run.
-/// - `speed` is `1`, `0.5` or `"block"`, one block at a time.
+/// - `speed` is `"slow"` or `"medium"`, one block at a time with the figure
+///   gliding along, or `"full"`, the pace of Scratch. `auto` takes `"medium"`
+///   for a program that ends within 40 blocks and `"full"` for longer ones, for
+///   endless ones and for those that listen to keys or the mouse.
+/// - `position: true` shows x, y and direction of the figure on the stage.
 /// - `answers` are what the still types when the program asks.
 /// - `height` is the height of the whole, buttons included, `stage-width` the
 ///   width of the stage. The blocks take the rest and shrink if they must, but
@@ -265,7 +279,8 @@
   steps: (),
   still: auto,
   seed: auto,
-  speed: 1,
+  speed: auto,
+  position: false,
   answers: (),
   height: 330pt,
   stage-width: auto,
@@ -275,8 +290,8 @@
 ) = {
   assert(type(height) == length, message:
     "blockstage: `height` has to be a length such as 330pt, not " + repr(height) + ".")
-  assert(speed in (1, 1.0, 0.5, "block"), message:
-    "blockstage: `speed` is 1, 0.5 or \"block\", not " + repr(speed) + ".")
+  assert(speed in (auto, "slow", "medium", "full"), message:
+    "blockstage: `speed` is \"slow\", \"medium\", \"full\" or auto, not " + repr(speed) + ".")
   assert(seed == auto or type(seed) == int and seed >= 0, message:
     "blockstage: `seed` is a whole number from 0 on, or auto, not " + repr(seed) + ".")
   let befehle = if start != none { ((start, "start"),) } + steps
@@ -298,7 +313,11 @@
 
     let last = nutzlast(figuren, language, variables, monitors)
     let befund = pruefen(last, language, unsupported)
-    let papier = standbild(rechne-bild(last, still, seed, answers), last, figuren, sw, luma(70%))
+    let papier = standbild(rechne-bild(last, still, seed, answers), last, figuren, sw, luma(70%), lage: lagetext(position, language))
+    let tempo = if speed != auto { speed } else if befund.tasten.len() > 0 or befund.maus { "full" } else {
+      let e = rechne-bild(last, auto, seed, answers)
+      if e.bloecke <= 40 and (not e.lebt or e.at("frage", default: none) != none) { "medium" } else { "full" }
+    }
 
     // Blockst gibt sein SVG nicht heraus, setzt es aber als Bild, und ein Bild
     // verraet seine Quelle. Alles Weitere entsteht darum in dieser Regel.
@@ -308,7 +327,7 @@
       let v = verteile(teile, bb / .75pt, h / .75pt, max-scale / 100%)
       let f = .75 * v.f
       let bloecke = teile.zip(v.orte).map(((t, o)) => t.bloecke.map(b => (
-        (b.x + o.x) * f, (b.y - t.y + o.y) * f, b.s * f, b.d))).join()
+        (b.x + o.x) * f + UEBER.pt(), (b.y - t.y + o.y) * f + UEBER.pt(), b.s * f, b.d))).join()
       let passt = bloecke.len() == zaehle(last.figuren.first().baum)
       let dok = (
         "<!doctype html><meta charset=\"utf-8\"><style>" + stil + "</style><body><script>\nvar DATEN=" + js((
@@ -317,10 +336,11 @@
           kostueme: figuren.map(g => g.kostueme.map(k => "data:" + mime.at(k.art) + ";base64," + base64(k.daten))),
           tasten: befund.tasten, maus: befund.maus,
           saat: if seed == auto { none } else { seed },
-          tempo: speed,
+          tempo: tempo,
+          lage: position,
           deutsch: language.starts-with("de"),
           uebersprungen: befund.uebersprungen,
-          buehne: (x: sx.pt(), b: sw.pt(), h: sh.pt()),
+          buehne: (x: (sx + UEBER).pt(), y: UEBER.pt(), b: sw.pt(), h: sh.pt()),
           umrisse: if passt { bloecke } else { () },
         )) + ",WASM=\"" + wasm-text + "\";\n" + boot + "</script>"
       )
@@ -332,7 +352,10 @@
         // Das Standbild liegt unter dem Rahmen. `ts-model-still` ist typstages
         // Name dafuer: im Vortrag verborgen, in Uebersicht und Druck zu sehen.
         place(top + left, dx: sx, [#block(width: sw, height: sh, papier)<ts-model-still>])
-        place(top + left, embed(html: dok, bridge: name, width: platz.width, height: h, fallback: []))
+        place(top + left, dx: -UEBER, dy: -UEBER,
+          // Die Kiste gibt den Platz vor, denn typstage kuerzt auf die Spalte.
+          block(width: platz.width + 2 * UEBER, height: h + 2 * UEBER,
+            embed(html: dok, bridge: name, width: 100%, height: h + 2 * UEBER, fallback: [])))
       })
     }
     set par(leading: 0pt, spacing: 0pt, first-line-indent: 0pt)

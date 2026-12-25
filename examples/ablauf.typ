@@ -28,7 +28,7 @@ ende
 
 == Am Stück
 #frage[Ein Klick, und das ganze Programm läuft.]
-#buehne(start: 2)
+#buehne(start: 2, speed: "medium")
 
 == Block für Block
 #frage[Jeder Klick führt genau einen Block aus.]

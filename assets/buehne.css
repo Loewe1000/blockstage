@@ -4,8 +4,10 @@ body{position:absolute;inset:0;user-select:none;-webkit-user-select:none}
 #marken path{fill:none;stroke-linejoin:round}
 #marken .unten{stroke:#1c2530;stroke-width:5.5px}
 #marken .oben{stroke:#ffe34d;stroke-width:3px}
+#marken rect{fill:#8a5200}
+#marken text{fill:#fff;font:600 13.5px "Helvetica Neue",Helvetica,Arial,sans-serif;font-variant-numeric:tabular-nums}
 #marken path{vector-effect:non-scaling-stroke}
-#buehne{position:absolute;top:0;background:#fff;border:1px solid #9aa1a9;border-radius:3px;overflow:hidden;
+#buehne{position:absolute;background:#fff;border:1px solid #9aa1a9;border-radius:3px;overflow:hidden;
   color:#2b3440;line-height:1.25;box-sizing:border-box}
 #buehne canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 .blase{position:absolute;background:#fff;border:1.2px solid #8a9099;border-radius:.55em;padding:.35em .6em;
@@ -15,22 +17,25 @@ body{position:absolute;inset:0;user-select:none;-webkit-user-select:none}
 #werte div{display:flex;align-items:center;gap:.45em;background:#f5f5f5;border:1px solid #c0c4c9;border-radius:3px;padding:.2em .4em}
 #werte b{background:#ff8c1a;color:#fff;border-radius:3px;padding:.05em .45em;min-width:1.6em;text-align:center;
   font-variant-numeric:tabular-nums}
+#werte b.lage{background:#4c97ff}
+#buehne.steuert{border-color:#2b3440;box-shadow:0 0 0 1px #2b3440}
+#hinweis{position:absolute;left:50%;bottom:5%;transform:translateX(-50%);max-width:90%;padding:.4em .8em;border-radius:3px;
+  background:#2b3440;color:#fff;pointer-events:none}
+#hinweis[hidden]{display:none}
 #frage{position:absolute;left:3%;right:3%;bottom:4%;display:flex;gap:.4em}
 #frage[hidden]{display:none}
 #frage input{flex:1;min-width:0;font:inherit;padding:.25em .5em;border:1.5px solid #5b6672;border-radius:3px;background:#fff;color:inherit}
 #frage button{font:inherit;padding:.25em .7em;border:0;border-radius:3px;background:#3d4a5c;color:#fff}
-#leiste{position:absolute;display:flex;align-items:center;gap:4px;height:26px;font-size:11.5px;line-height:1;white-space:nowrap}
-#leiste button{height:26px;min-width:30px;padding:0 7px;border:1px solid #9aa1a9;border-radius:3px;background:#fff;color:#2b3440;
-  font:inherit;display:flex;align-items:center;justify-content:center;cursor:pointer}
+#leiste{position:absolute;display:flex;align-items:center;gap:5px;height:30px;font-size:13px;line-height:1;white-space:nowrap}
+#leiste button{height:30px;min-width:34px;padding:0 8px;border:1px solid #9aa1a9;border-radius:4px;background:#fff;color:#2b3440;
+  font:inherit;display:flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;touch-action:manipulation}
 #leiste button:hover:not(:disabled){background:#eceff2}
 #leiste button:disabled{opacity:.4;cursor:default}
 #leiste button:focus-visible{outline:2px solid #2f6db5;outline-offset:1px}
-#leiste svg{width:15px;height:15px;display:block}
-#tempo{display:flex;margin-left:6px}
-#tempo button{border-radius:0;margin-left:-1px;min-width:26px}
-#tempo button:first-child{border-radius:3px 0 0 3px}
-#tempo button:last-child{border-radius:0 3px 3px 0}
-#tempo button[aria-pressed=true]{background:#3d4a5c;border-color:#3d4a5c;color:#fff}
-#stand{margin-left:auto;white-space:pre;line-height:1.5;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums;padding-left:6px}
-#stand.warnt{font-weight:600}
+#leiste button.breit{width:82px;font-weight:600}
+#leiste svg{width:15px;height:15px;display:block;flex:none}
+#tempo{display:flex;margin-left:auto;border:1px solid #9aa1a9;border-radius:4px;overflow:hidden}
+#leiste #tempo button{height:28px;min-width:0;border:0;border-radius:0;padding:0 9px;color:#56616d}
+#leiste #tempo button[aria-pressed=true]{background:#3d4a5c;color:#fff}
+#tempo.eng button[aria-pressed=false]{display:none}
 @media print{html,body{background:none}body>*{display:none!important}}

@@ -23,8 +23,9 @@ async function mit(tu) {
       c,
       auf: async (f, s) => { await c.navigiere("about:blank"); await c.navigiere(datei + "#slide-" + f + "-" + s); await h.bis(`${RAHMEN}.length > 0`); await schlaf(500); },
       bis: async (a, ms, k) => { const ende = Date.now() + (ms || 15000); let w; do { try { w = await (k || c).ev(a); } catch (e) { w = false; } if (w) return w; await schlaf(60); } while (Date.now() < ende); return false; },
-      lies: (n, k) => (k || c).ev(`(() => { const f = ${RAHMEN}[${n || 0}]; if (!f) return null; const b = f.contentWindow.buehne; return { ...b.lauf, x: b.stand.figuren[0].x, y: b.stand.figuren[0].y, bild: b.stand.bild, meldung: b.stand.meldung, frage: b.stand.frage, blase: b.stand.figuren[0].blase, variablen: b.stand.variablen, figuren: b.stand.figuren, spur: null }; })()`),
+      lies: (n, k) => (k || c).ev(`(() => { const f = ${RAHMEN}[${n || 0}]; if (!f) return null; const b = f.contentWindow.buehne; return { ...b.lauf, x: b.stand.figuren[0].x, y: b.stand.figuren[0].y, bild: b.stand.bild, bloecke: b.stand.bloecke, meldung: b.stand.meldung, frage: b.stand.frage, blase: b.stand.figuren[0].blase, variablen: b.stand.variablen, figuren: b.stand.figuren, spur: null }; })()`),
       knopf: (tu, n) => c.ev(`${RAHMEN}[${n || 0}].contentDocument.querySelector("[data-tu=${tu}]").click()`),
+      auftrag: tu => c.ev(`${RAHMEN}[0].contentWindow.postMessage({ typstage: 1, jobs: [{ tu: "${tu}" }] }, "*")`),
       ort: () => c.ev("location.hash"),
       runter: k => c.ruf("Input.dispatchKeyEvent", { type: "keyDown", key: k, code: k, windowsVirtualKeyCode: { ArrowRight: 39, ArrowUp: 38 }[k] || 0 }),
       hoch: k => c.ruf("Input.dispatchKeyEvent", { type: "keyUp", key: k, code: k, windowsVirtualKeyCode: { ArrowRight: 39, ArrowUp: 38 }[k] || 0 }),
@@ -49,10 +50,10 @@ async function tasten(h) {
   pruefe("Pfeil blaettert dabei nicht", await h.ort() === ort, await h.ort());
   await schlaf(200);
   pruefe("losgelassen steht sie", (await h.lies()).x === a.x, a.x);
-  await h.knopf("stopp"); await schlaf(100);
+  await h.auftrag("stop"); await schlaf(100);
   await h.c.taste("ArrowRight"); await schlaf(200);
   pruefe("kurz nach dem Ende blaettert die Taste nicht", await h.ort() === ort, await h.ort());
-  await h.knopf("start"); await schlaf(200);
+  await h.knopf("haupt"); await schlaf(200);
   await h.c.taste("Escape"); await schlaf(200);
   const x = (await h.lies()).x;
   await h.c.taste("ArrowRight"); await schlaf(1200);
@@ -67,9 +68,9 @@ async function endlos(h) {
   const s = await h.lies();
   pruefe("Seite bleibt fluessig", bilder.n > 60 && bilder.m < 300, bilder);
   console.log("   Endlosschleife: " + bilder.n + " Bilder in 2 s, laengste Luecke " + Math.round(bilder.m) + " ms, Programmbild " + s.bild);
-  await h.knopf("stopp"); await schlaf(150);
+  await h.knopf("haupt"); await schlaf(150);
   const b = (await h.lies()).bild; await schlaf(200);
-  pruefe("Stopp haelt an", (await h.lies()).z === "ende" && (await h.lies()).bild === b, await h.lies());
+  pruefe("Pause haelt an", (await h.lies()).z === "pause" && (await h.lies()).bild === b, await h.lies());
 }
 async function frage(h) {
   await h.auf(4, 2);
@@ -78,7 +79,7 @@ async function frage(h) {
   const ort = await h.ort();
   for (const k of ["A", "d", "a", " "]) await h.c.taste(k);
   pruefe("Tippen blaettert nicht", await h.ort() === ort, await h.ort());
-  await h.c.taste("Enter"); await schlaf(300);
+  await h.c.taste("Enter"); await h.bis(`!!${RAHMEN}[0].contentWindow.buehne.stand.figuren[0].blase`, 3000);
   pruefe("Antwort kommt an", /^Hallo Ada/.test((await h.lies()).blase || ""), (await h.lies()).blase);
   // Zwei Buehnen auf einer Folie.
   await h.auf(5, 2); await h.bis(`${RAHMEN}[0].contentWindow.buehne.lauf.z === "ende"`);
@@ -93,8 +94,14 @@ async function einzeln(h) {
   pruefe("ein Block je Klick", x.join() === "0,10,10,20", x);
   await h.c.taste("ArrowLeft"); await schlaf(900); await h.c.taste("ArrowLeft"); await schlaf(900);
   pruefe("Zurueckblaettern stellt den Stand her", (await h.lies()).x === 10, (await h.lies()).x);
-  await h.knopf("weiter").catch(() => {}); await h.knopf("schritt"); await h.knopf("schritt"); await schlaf(200);
+  await h.knopf("vor"); await h.knopf("vor"); await schlaf(200);
   pruefe("Knopf fuer den Einzelschritt", (await h.lies()).x === 20, (await h.lies()).x);
+  await h.knopf("zurueck"); await schlaf(100);
+  pruefe("ein Block zurueck", (await h.lies()).x === 10, (await h.lies()).x);
+  await h.knopf("neu"); await schlaf(100);
+  pruefe("zurueck zum Anfang", (await h.lies()).z === "bereit" && (await h.lies()).x === 0, await h.lies());
+  await h.knopf("haupt"); await schlaf(1200);
+  pruefe("mittleres Tempo: nach 1,2 s zwei Bloecke", (await h.lies()).bloecke === 2, (await h.lies()).bloecke);
 }
 async function pult(h) {
   await h.auf(7, 1);
@@ -110,12 +117,16 @@ async function pult(h) {
   await schlaf(500); await p.ev(`${RAHMEN}[0].contentWindow.focus()`);
   await p.ruf("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowUp", code: "ArrowUp", windowsVirtualKeyCode: 38 }); await schlaf(500);
   await p.ruf("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowUp", code: "ArrowUp", windowsVirtualKeyCode: 38 }); await schlaf(1500);
-  await p.ev(`${RAHMEN}[0].contentDocument.querySelector("[data-tu=pause]").click()`); await schlaf(800);
+  await p.ev(`${RAHMEN}[0].contentDocument.querySelector("[data-tu=haupt]").click()`); await schlaf(800);
   const a = await h.lies(0, p), b = await h.lies();
   pruefe("gleicher Startwert", a.s === b.s, [a.s, b.s]);
   pruefe("Tastendruck am Pult wirkt", a.y > 0, a.y);
   pruefe("Saal zeigt dasselbe wie das Pult", a.n === b.n && JSON.stringify(a.figuren) === JSON.stringify(b.figuren), [a.n, b.n, a.figuren, b.figuren]);
   if (process.env.BILD) fs.writeFileSync(process.env.BILD, Buffer.from(await p.bild(), "base64"));
+  await p.ev(`${RAHMEN}[0].contentDocument.querySelector("[data-tu=zurueck]").click()`); await schlaf(500);
+  pruefe("Schritt zurueck kommt im Saal an", (await h.lies(0, p)).n < a.n && (await h.lies(0, p)).n === (await h.lies()).n, [a.n, (await h.lies()).n]);
+  await p.ev(`${RAHMEN}[0].contentDocument.querySelector("[data-tu=neu]").click()`); await schlaf(500);
+  pruefe("Anfang kommt im Saal an", (await h.lies()).z === "bereit", (await h.lies()).z);
   const f = await h.fehler(p); pruefe("keine Skriptfehler am Pult", f.length === 0, f);
 }
 const alle = { tasten, endlos, frage, einzeln, pult };

@@ -141,6 +141,8 @@ pub extern "C" fn b_mikro() -> i32 {
     mit(|m| match m.mikro() { Nach::Ruhe => 0, Nach::Block => 1, Nach::Fremd => 2, Nach::Wartet => 3, Nach::Bild => 4 })
 }
 #[no_mangle]
+pub extern "C" fn b_gleitet() -> i32 { mit(|m| m.gleitet() as i32) }
+#[no_mangle]
 pub extern "C" fn b_n() -> f64 { mit(|m| m.n as f64) }
 #[no_mangle]
 pub extern "C" fn b_lebt() -> i32 { mit(|m| m.lebt() as i32 + 2 * m.horcht() as i32) }

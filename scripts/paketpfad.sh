@@ -7,6 +7,8 @@ cd "$(dirname "$0")/.."
 QUELLE="${TYPSTAGE:-$HOME/Library/Application Support/typst/packages/schule/typstage/0.6.0}"
 P=build/pakete/preview
 mkdir -p "$P/typstage" "$P/blockstage"
-ln -sfn "$QUELLE" "$P/typstage/0.6.0"
-ln -sfn "$PWD" "$P/blockstage/0.1.0"
+# Nur, was noch fehlt: Zwei Skripte duerfen zugleich laufen.
+verweis() { [ "$(readlink "$2" 2>/dev/null)" = "$1" ] || ln -sfn "$1" "$2"; }
+verweis "$QUELLE" "$P/typstage/0.6.0"
+verweis "$PWD" "$P/blockstage/0.1.0"
 echo "$PWD/build/pakete"

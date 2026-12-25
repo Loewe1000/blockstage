@@ -34,7 +34,7 @@ ende
   Darum geht es: Eine Schleife ersetzt viermal denselben Block.
   / 1: Vermutungen sammeln, noch nicht starten.
   / 2: Das Programm läuft von selbst los. Mit der Flagge beliebig oft wiederholen.
-  / Hinweis: Tempo „Block“ zeigt jeden Block einzeln.
+  / Hinweis: „Langsam“ lässt Zeit, jeden Block laut mitzusprechen. „Schnell“ ist das Tempo von Scratch.
 ]
 
 == Vom Quadrat zum Vieleck
@@ -44,7 +44,7 @@ Definiere Vieleck (n) mit Seite (s)
 wiederhole (n) mal
   gehe (s) er Schritt
   drehe dich nach links um ((360) / (n)) Grad
-  warte (0.1) Sekunden
+  warte (0.3) Sekunden
 ende
 
 Wenn die grüne Flagge angeklickt
@@ -84,7 +84,7 @@ ende
 #speaker-note[
   Darum geht es: Skripte mit demselben Kopfblock laufen nebeneinander.
   / 2: Fragen: „Was passiert, wenn man das zweite Skript weglässt?“
-  / Hinweis: Das Programm endet nie. Mit Stopp anhalten oder weiterblättern.
+  / Hinweis: Das Programm endet nie. Mit Pause anhalten oder weiterblättern.
 ]
 
 == Den Ball fangen
@@ -142,5 +142,5 @@ drehe dich nach rechts um (90) Grad
   Darum geht es: Ein Programm lesen, indem man es Schritt für Schritt ausführt.
   / 2: Die ersten sieben Klicks führen je einen Block aus. Vor jedem Klick fragen: „Was passiert jetzt?“
   / 9: Der Rest läuft in einem Zug: vier Strecken hintereinander, die Drehung kommt zu spät.
-  / Hinweis: Mit „Einen Block weiter“ geht es auch ohne Blättern.
+  / Hinweis: Die Knöpfe unter der Bühne gehen auch einen Block zurück.
 ]

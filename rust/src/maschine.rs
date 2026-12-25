@@ -45,6 +45,8 @@ enum Warten {
     Skripte(Vec<u32>),
 }
 
+const FUGE: usize = usize::MAX;
+
 struct Rahmen { zurueck: usize, werte: Vec<Wert>, proz: usize }
 
 struct Faden {
@@ -53,6 +55,9 @@ struct Faden {
     figur: usize,
     pc: usize,
     zaehler: Vec<f64>,
+    /// Laufende Schleifen: Kopf, Zeile, Durchlauf, Zahl aller oder 0.
+    /// `FUGE` trennt wie bei `zaehler` die Ebenen eigener Bloecke.
+    schleifen: Vec<(usize, u32, u32, u32)>,
     rahmen: Vec<Rahmen>,
     warten: Warten,
     zeile: u32,
@@ -106,6 +111,8 @@ pub struct Maschine {
     wuerfel: u64,
     pub meldung: Option<&'static str>,
     pub schritt: u32,
+    /// Gelaufene Bloecke der gezeigten Figur.
+    pub bloecke: u32,
     blasen: u32,
 }
 
@@ -264,7 +271,7 @@ impl Maschine {
             p, figuren: vec![], werte: vec![], sichtbar: vec![], spur: vec![], epoche: 0, faeden: vec![],
             naechster: 1, n: 0, bild: 0, im_bild: false, dran: 0, runde: 0, tat: false, neu_malen: false,
             im_bild_bloecke: 0, uhr_ab: 0, frage: None, antwort: String::new(), unten: vec![],
-            maus: (0.0, 0.0, false), wuerfel: 1, meldung: None, schritt: 0, blasen: 0,
+            maus: (0.0, 0.0, false), wuerfel: 1, meldung: None, schritt: 0, bloecke: 0, blasen: 0,
         };
         m.zurueck(1);
         m
@@ -286,6 +293,7 @@ impl Maschine {
         self.antwort.clear();
         self.meldung = None;
         (self.n, self.bild, self.im_bild, self.dran, self.uhr_ab, self.schritt) = (0, 0, false, 0, 0, 0);
+        self.bloecke = 0;
         self.maus = (0.0, 0.0, false);
         self.wuerfel = saat;
     }
@@ -306,7 +314,7 @@ impl Maschine {
             if alt.is_some() && !neustart { continue; }
             let nr = self.naechster;
             self.naechster += 1;
-            let f = Faden { nr, skript: i, figur, pc, zaehler: vec![], rahmen: vec![], warten: Warten::Nein, zeile: 0, fertig: false };
+            let f = Faden { nr, skript: i, figur, pc, zaehler: vec![], schleifen: vec![], rahmen: vec![], warten: Warten::Nein, zeile: 0, fertig: false };
             match alt { Some(a) => self.faeden[a] = f, None => self.faeden.push(f) }
             nrn.push(nr);
         }
@@ -589,7 +597,10 @@ impl Maschine {
             Warten::Gleiten { x0, y0, x1, y1, ab, dauer } => {
                 let p = ((bild - ab) as f64 / *dauer as f64).min(1.0);
                 self.setze(i, x0 + (x1 - x0) * p, y0 + (y1 - y0) * p);
-                p < 1.0
+                // Am Ziel, aber der naechste Block kommt erst im naechsten
+                // Teilschritt, damit man das Ziel fuer sich sehen kann.
+                if p >= 1.0 { return Some(Nach::Wartet); }
+                true
             }
             Warten::Frage(nr) => self.frage.as_ref().is_some_and(|f| f.0 == *nr),
             Warten::Skripte(l) => self.faeden.iter().any(|f| !f.fertig && l.contains(&f.nr)),
@@ -611,7 +622,7 @@ impl Maschine {
                 // Eine Bedingung, die noch nicht gilt, ist Warten und keine Tat.
                 if ab && matches!(op.tu, Tu::WarteBis(_)) && self.faeden[r].pc == pc { return Some(Nach::Wartet); }
                 self.tat = true;
-                if i == 0 { self.schritt = op.zeile; return Some(Nach::Block); }
+                if i == 0 { self.schritt = op.zeile; self.bloecke += 1; return Some(Nach::Block); }
                 return Some(Nach::Fremd);
             }
             if ab || self.faeden[r].fertig { return None; }
@@ -763,6 +774,7 @@ impl Maschine {
                 let wieder = f.rahmen.iter().any(|x| x.proz == *p);
                 f.rahmen.push(Rahmen { zurueck: pc + 1, werte, proz: *p });
                 f.zaehler.push(f64::NAN); // Trennt die Zaehler des Blocks ab.
+                f.schleifen.push((FUGE, 0, 0, 0));
                 f.pc = self.p.prozeduren[*p];
                 return wieder;
             }
@@ -770,10 +782,16 @@ impl Maschine {
             Tu::Zaehle(ende) => {
                 let f = &mut self.faeden[r];
                 let k = f.zaehler.last_mut().unwrap();
-                if *k < 1.0 { f.zaehler.pop(); f.pc = *ende; } else { *k -= 1.0; }
+                let rest = *k;
+                if rest < 1.0 { f.zaehler.pop(); f.pc = *ende; } else { *k -= 1.0; }
+                self.runde_zaehlen(r, pc, op.zeile, rest >= 1.0, rest.min(1e9) as u32);
             }
-            Tu::Bis(a, ende) => if self.rechne(a, i, r).wahr() { self.faeden[r].pc = *ende; }
-            Tu::Immer => {}
+            Tu::Bis(a, ende) => {
+                let fertig = self.rechne(a, i, r).wahr();
+                if fertig { self.faeden[r].pc = *ende; }
+                self.runde_zaehlen(r, pc, op.zeile, !fertig, 0);
+            }
+            Tu::Immer => self.runde_zaehlen(r, pc, op.zeile, true, 0),
             Tu::Falls(a, sonst) => if !self.rechne(a, i, r).wahr() { self.faeden[r].pc = *sonst; }
             Tu::Zurueck(kopf) => { self.faeden[r].pc = *kopf; return true; }
             Tu::Sprung(zi) => self.faeden[r].pc = *zi,
@@ -787,6 +805,22 @@ impl Maschine {
     /// Die Zaehler eines verlassenen Blocks wegwerfen.
     fn kuerze(&mut self, r: usize) {
         while let Some(k) = self.faeden[r].zaehler.pop() { if k.is_nan() { break; } }
+        while let Some(s) = self.faeden[r].schleifen.pop() { if s.0 == FUGE { break; } }
+    }
+    /// Im Kopf einer Schleife: der naechste Durchlauf beginnt, oder sie ist aus.
+    fn runde_zaehlen(&mut self, r: usize, kopf: usize, zeile: u32, weiter: bool, alle: u32) {
+        let l = &mut self.faeden[r].schleifen;
+        let drin = l.last().is_some_and(|s| s.0 == kopf);
+        match (drin, weiter) {
+            (true, true) => if let Some(s) = l.last_mut() { s.2 = s.2.saturating_add(1); },
+            (true, false) => { l.pop(); }
+            (false, true) => l.push((kopf, zeile, 1, alle)),
+            (false, false) => {}
+        }
+    }
+    /// Gleitet die gezeigte Figur gerade?
+    pub fn gleitet(&self) -> bool {
+        self.faeden.iter().any(|f| f.figur == 0 && !f.fertig && matches!(f.warten, Warten::Gleiten { .. }))
     }
 
     // ── Zustand fuer die Buehne ──────────────────────────────────────────────
@@ -796,6 +830,11 @@ impl Maschine {
         o.push_str(&format!("{{\"n\":{},\"bild\":{},\"lebt\":{},\"schritt\":{},\"zeilen\":", self.n, self.bild, self.lebt(), self.schritt));
         let z: Vec<u32> = self.faeden.iter().filter(|f| f.figur == 0 && !f.fertig && f.zeile > 0).map(|f| f.zeile).collect();
         schreib_liste(&mut o, &z, |o, z| o.push_str(&z.to_string()));
+        let l: Vec<_> = self.faeden.iter().filter(|f| f.figur == 0 && !f.fertig)
+            .flat_map(|f| f.schleifen.iter().filter(|s| s.0 != FUGE)).collect();
+        o.push_str(&format!(",\"bloecke\":{},\"schleifen\":", self.bloecke));
+        // Bei tiefer Selbstaufrufung genuegen die innersten.
+        schreib_liste(&mut o, &l[l.len().saturating_sub(50)..], |o, s| o.push_str(&format!("[{},{},{}]", s.1, s.2, s.3)));
         o.push_str(",\"figuren\":");
         let nr: Vec<usize> = (0..self.figuren.len()).collect();
         schreib_liste(&mut o, &nr, |o, &i| {
