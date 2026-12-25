@@ -91,3 +91,38 @@ gehe (50) er Schritt
 gleite in (1) Sek. zu x: (150) y: (0)
 gehe (10) er Schritt
 ```)
+
+== Calliope
+#calliope-stage(language: "de", sensors: (light: 40), ```
+beim Start
+  setze [n v] auf (0)
+ende
+
+wenn Knopf [A v] geklickt
+  ändere [n v] um (1)
+  zeige Zahl (n)
+ende
+
+wenn Knopf [A+B v] geklickt
+  ändere [n v] um (100)
+ende
+
+wenn [geschüttelt v]
+  zeige Symbol [Herz v]
+  spiele Ton (Hz) (440)
+ende
+
+dauerhaft
+  setze [Licht v] auf (Lichtstärke)
+ende
+```)
+
+== Calliope Block für Block
+#calliope-stage(language: "de", steps: ((2, "step"), (3, "step"), (4, "step"), (5, "step")), ```
+beim Start
+  zeige Symbol [Herz v]
+  (2) -mal wiederholen
+    zeige Text [ab]
+  ende
+ende
+```)

@@ -23,12 +23,13 @@ async function mit(tu) {
       c,
       auf: async (f, s) => { await c.navigiere("about:blank"); await c.navigiere(datei + "#slide-" + f + "-" + s); await h.bis(`${RAHMEN}.length > 0`); await schlaf(500); },
       bis: async (a, ms, k) => { const ende = Date.now() + (ms || 15000); let w; do { try { w = await (k || c).ev(a); } catch (e) { w = false; } if (w) return w; await schlaf(60); } while (Date.now() < ende); return false; },
-      lies: (n, k) => (k || c).ev(`(() => { const f = ${RAHMEN}[${n || 0}]; if (!f) return null; const b = f.contentWindow.buehne; return { ...b.lauf, x: b.stand.figuren[0].x, y: b.stand.figuren[0].y, bild: b.stand.bild, bloecke: b.stand.bloecke, meldung: b.stand.meldung, frage: b.stand.frage, blase: b.stand.figuren[0].blase, variablen: b.stand.variablen, figuren: b.stand.figuren, spur: null }; })()`),
+      lies: (n, k) => (k || c).ev(`(() => { const f = ${RAHMEN}[${n || 0}]; if (!f) return null; const b = f.contentWindow.buehne; return { ...b.lauf, x: b.stand.figuren[0].x, y: b.stand.figuren[0].y, bild: b.stand.bild, bloecke: b.stand.bloecke, meldung: b.stand.meldung, frage: b.stand.frage, blase: b.stand.figuren[0].blase, geraet: b.stand.geraet, schritt: b.stand.schritt, variablen: b.stand.variablen, figuren: b.stand.figuren, spur: null }; })()`),
       // Ein echter Mausklick, denn nachgebaute nimmt der Saal nicht an.
-      knopf: async (tu, k) => {
+      knopf: (tu, k) => h.maus(`[data-tu=${tu}]`, k),
+      maus: async (wo, k, anteil, arten) => {
         const [x, y] = await (k || c).ev(`(() => { const f = ${RAHMEN}[0], a = f.getBoundingClientRect(), s = a.width / f.contentWindow.innerWidth,
-          b = f.contentDocument.querySelector("[data-tu=${tu}]").getBoundingClientRect(); return [a.left + (b.left + b.width / 2) * s, a.top + (b.top + b.height / 2) * s]; })()`);
-        for (const type of ["mouseMoved", "mousePressed", "mouseReleased"])
+          b = f.contentDocument.querySelector('${wo}').getBoundingClientRect(); return [a.left + (b.left + b.width * ${anteil || .5}) * s, a.top + (b.top + b.height / 2) * s]; })()`);
+        for (const type of arten || ["mouseMoved", "mousePressed", "mouseReleased"])
           await (k || c).ruf("Input.dispatchMouseEvent", { type, x, y, button: type === "mouseMoved" ? "none" : "left", clickCount: type === "mouseMoved" ? 0 : 1 });
       },
       auftrag: tu => c.ev(`${RAHMEN}[0].contentWindow.postMessage({ typstage: 1, jobs: [{ tu: "${tu}" }] }, "*")`),
@@ -121,6 +122,54 @@ async function gleiten(h) {
   await h.knopf("vor"); await schlaf(100);
   pruefe("danach der naechste Block", (await h.lies()).x === 160, (await h.lies()).x);
 }
+const n = l => l.variablen.find(v => v.name === "n").wert;
+const HERZ = "0101011111111110111000100", leds = l => l.geraet.led.map(x => x ? 1 : 0).join("");
+async function calliope(h) {
+  await h.auf(9, 1);
+  await h.maus("[data-knopf=a]"); await schlaf(300);
+  pruefe("ein Druck schaltet den Calliope ein und zählt", (await h.lies()).z === "lauf" && n(await h.lies()) === "1", await h.lies());
+  await h.maus("[data-knopf=a]", null, .5, ["mouseMoved", "mousePressed"]); await schlaf(150);
+  pruefe("gehalten: gedrückt gezeichnet, noch kein Ereignis", (await h.lies()).geraet.unten.join() === "a" && n(await h.lies()) === "1", (await h.lies()).geraet.unten);
+  await h.maus("[data-knopf=a]", null, .5, ["mouseReleased"]); await schlaf(150);
+  await h.bis(`${RAHMEN}[0].contentWindow.buehne.stand.variablen[0].wert === "2"`, 2000);
+  pruefe("losgelassen: Ereignis", n(await h.lies()) === "2", n(await h.lies()));
+  await h.maus("[data-knopf=ab]"); await schlaf(150);
+  pruefe("A+B", n(await h.lies()) === "102", n(await h.lies()));
+  const ort = await h.ort();
+  await h.c.taste("a"); await schlaf(900);
+  pruefe("Taste a drückt Knopf A", n(await h.lies()) === "103", n(await h.lies()));
+  pruefe("und bleibt auf der Folie", await h.ort() === ort, await h.ort());
+  await h.bis(`${RAHMEN}[0].contentWindow.buehne.stand.bild > 0 && !${RAHMEN}[0].contentWindow.buehne.stand.zeilen.includes(6)`, 8000);
+  await h.maus("[data-geste=shake]");
+  await h.bis(`${RAHMEN}[0].contentWindow.buehne.stand.geraet.ton === 440`, 9000);
+  pruefe("schütteln zeigt das Herz und spielt", leds(await h.lies()) === HERZ && (await h.lies()).geraet.ton === 440, (await h.lies()).geraet);
+  const licht = async k => (await h.lies(0, k)).variablen.find(v => v.name === "Licht").wert;
+  pruefe("Fühler beginnt wie angegeben", await licht() === "40", await licht());
+  await h.maus("[data-fuehler=light]", null, .9); await schlaf(200);
+  pruefe("Regler verstellt den Fühler", +await licht() > 200, await licht());
+  if (process.env.BILDC) fs.writeFileSync(process.env.BILDC, Buffer.from(await h.c.bild(), "base64"));
+  // Block fuer Block: Laufschrift laeuft trotzdem durch.
+  await h.auf(10, 1);
+  await h.c.taste("ArrowRight"); await schlaf(300); await h.c.taste("ArrowRight"); await schlaf(300);
+  pruefe("zwei Schritte: Herz", leds(await h.lies()) === HERZ && (await h.lies()).schritt === 2, await h.lies());
+  await h.c.taste("ArrowRight"); await schlaf(300); await h.c.taste("ArrowRight"); await schlaf(900);
+  const m = leds(await h.lies()); await schlaf(400);
+  pruefe("Laufschrift bewegt sich im Einzelschritt", m !== leds(await h.lies()) && (await h.lies()).z === "pause", [m, leds(await h.lies())]);
+}
+async function calliopepult(h) {
+  await h.auf(9, 1); await h.c.taste("n");
+  const p = await h.c.zweites(); await p.ev(FEHLER);
+  await h.bis(`${RAHMEN}.length > 0`, 15000, p); await schlaf(1500); await p.taste("m"); await schlaf(600);
+  await h.knopf("haupt", p); await schlaf(400);
+  for (let i = 0; i < 2; i++) { await h.maus("[data-knopf=a]", p); await schlaf(900); }
+  await h.maus("[data-fuehler=light]", p, .8); await schlaf(300);
+  await h.maus("[data-geste=shake]", p); await schlaf(500);
+  await h.knopf("haupt", p); await schlaf(600);
+  const a = await h.lies(0, p), b = await h.lies();
+  pruefe("Knopf A am Pult: zwei Drücke", n(a) === "2", n(a));
+  pruefe("Saal zeigt denselben Calliope", a.n === b.n && JSON.stringify(a.geraet) === JSON.stringify(b.geraet) && n(b) === "2" && a.geraet.fuehler[1] > 150, [a.n, b.n, a.geraet, b.geraet]);
+  const f = await h.fehler(p); pruefe("keine Skriptfehler am Pult", f.length === 0, f);
+}
 async function pult(h) {
   await h.auf(7, 1);
   await h.c.taste("n");
@@ -154,7 +203,7 @@ async function pult(h) {
   pruefe("Start und Pause mit der Maus am Pult", d.z === "pause" && d.n > 0 && e.folgt && d.r === e.r && d.n === e.n && JSON.stringify(d.figuren) === JSON.stringify(e.figuren), [d.z, d.r, e.r, d.n, e.n, e.folgt]);
   const f = await h.fehler(p); pruefe("keine Skriptfehler am Pult", f.length === 0, f);
 }
-const alle = { tasten, endlos, frage, einzeln, gleiten, pult };
+const alle = { tasten, endlos, frage, einzeln, gleiten, pult, calliope, calliopepult };
 const nur = process.argv.slice(3);
 Promise.all(Object.keys(alle).filter(k => !nur.length || nur.includes(k)).map(k =>
   mit(alle[k]).catch(e => { schlecht++; console.log("FEHLER " + k + ": " + e.stack.split("\n").slice(0, 3).join(" | ")); })))

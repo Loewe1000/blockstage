@@ -2,12 +2,13 @@
 // beides lebendig macht.
 
 #import "@preview/typstage:0.6.0": anim, bridge-job, embed
-#import "@preview/blockst:0.4.1": scratch
+#import "@preview/blockst:0.4.1": makecode, scratch
 #import "figuren.typ": actor
-#import "programm.typ": base64, bis, hauptfigur, nutzlast, pruefen, quelltext, rechne-bild
+#import "programm.typ": base64, bis, FUEHLER, druecke, geraet-nutzlast, hauptfigur, nutzlast, pruefen, quelltext, rechne-bild
 
 #let boot = read("../assets/buehne-boot.js")
 #let stil = read("../assets/buehne.css")
+#let calliope-bild = read("../assets/calliope.svg")
 #let wasm-text = base64(read("../assets/maschine.wasm", encoding: none))
 
 #let BREIT = 480
@@ -68,9 +69,16 @@
 
 /// Rechte Kante eines Umrisses: die groesste Linie, dazu die runde Ecke.
 #let rechts(b) = {
-  let z = b.d.matches(regex("L ?([0-9.]+)")).map(m => float(m.captures.at(0)))
+  let z = b.d.matches(regex("[LH] ?([0-9.]+)")).map(m => float(m.captures.at(0)))
   b.x + (calc.max(0, ..z) + 6) * b.s
 }
+
+/// Ein Ereignisblock hat oben keine Kerbe: Nach der Ecke geht es gerade weiter.
+#let ist-ereignis(b) = b.d.match(regex("^m 0,4 a 4 4 0 0,1 4,-4 H")) != none
+
+/// Untere Kante eines Umrisses von MakeCode; Anweisungen haben dort eine Nase.
+#let unten(b) = (calc.max(0, ..b.d.matches(regex("V ?([0-9.]+)")).map(m => float(m.captures.at(0))))
+  + if ist-ereignis(b) { 4 } else { 12 })
 
 /// Umrisse aller Anweisungen im SVG von Blockst, je Skript, in der
 /// Reihenfolge des Quelltexts, und der Ausschnitt, den jedes Skript braucht.
@@ -83,6 +91,23 @@
     bloecke: t, y: oben.at(i),
     b: calc.max(..t.map(rechts)),
     h: if i + 1 < teile.len() { oben.at(i + 1) - oben.at(i) - LUECKE } else { hoehe - oben.at(i) },
+  ))
+}
+
+/// Dasselbe fuer MakeCode. Dort umschliesst jeder Ereignisblock sein Skript,
+/// und ohne Leerzeile stossen sie aneinander; die Hoehe sagt darum der Umriss.
+#let umrisse-makecode(daten) = {
+  let w = xml(daten).find(k => type(k) == dictionary and k.tag == "svg")
+  gruppen(w).map(g => skripte(g, 0, 0, 1)).join(default: ()).map(t => {
+    // Ein Skript beginnt links; eingerueckt steht, was darin steckt.
+    let links = t.first().x
+    let teile = ()
+    for b in t { if b.x <= links + .01 and ist-ereignis(b) or teile.len() == 0 { teile.push((b,)) } else { teile.last().push(b) } }
+    teile
+  }).join(default: ()).map(t => (
+    // Einen halben Strich nach innen, sonst faerbt der Nachbar den Rand.
+    bloecke: t, y: t.first().y + .6, b: calc.max(..t.map(rechts)),
+    h: calc.max(..t.map(b => b.y + unten(b) * b.s)) - t.first().y - 2.2,
   ))
 }
 
@@ -157,6 +182,16 @@
   ("x-Position", "y-Position", "Richtung")
 } else { ("x position", "y position", "direction") }
 
+#let ROT-MC = rgb("#c4314b")
+/// Die Anzeigen der Variablen in der Ecke.
+#let werteliste(l, e) = place(top + left, dx: 6 * e, dy: 6 * e, {
+  set text(size: 15 * e, fill: TINTE)
+  stack(spacing: 4 * e, ..l.map(v => box(
+    fill: luma(96%), stroke: .8 * e + luma(75%), radius: 3 * e, inset: (x: 6 * e, y: 4 * e),
+    grid(columns: 2, column-gutter: 7 * e, align: horizon, v.name,
+      box(fill: v.at("farbe", default: ROT), radius: 3 * e, inset: (x: 6 * e, y: 3 * e), text(fill: white, weight: "bold", v.anzeige))))))
+})
+
 /// Die Buehne auf Papier, `breite` breit.
 #let standbild(zustand, last, figuren, breite, rahmen, lage: ()) = {
   let e = breite / BREIT
@@ -192,16 +227,27 @@
         blase(t, f.at("denkt", default: false), f, (b: k.b * f.groesse / 200, h: k.h * f.groesse / 200), e)
       }
     }
-    place(top + left, dx: 6 * e, dy: 6 * e, {
-      set text(size: 15 * e, fill: TINTE)
-      let h = zustand.figuren.first()
-      let orte = lage.zip((h.x, h.y, h.richtung)).map(((n, z)) => (name: n, farbe: rgb("#4c97ff"),
-        anzeige: str(calc.round(z, digits: 1)).replace(".", if lage.last() == "Richtung" { "," } else { "." })))
-      stack(spacing: 4 * e, ..(orte + zustand.variablen.filter(v => v.da)).map(v => box(
-        fill: luma(96%), stroke: .8 * e + luma(75%), radius: 3 * e, inset: (x: 6 * e, y: 4 * e),
-        grid(columns: 2, column-gutter: 7 * e, align: horizon, v.name,
-          box(fill: v.at("farbe", default: ROT), radius: 3 * e, inset: (x: 6 * e, y: 3 * e), text(fill: white, weight: "bold", v.anzeige))))))
-    })
+    let h = zustand.figuren.first()
+    let orte = lage.zip((h.x, h.y, h.richtung)).map(((n, z)) => (name: n, farbe: rgb("#4c97ff"),
+      anzeige: str(calc.round(z, digits: 1)).replace(".", if lage.last() == "Richtung" { "," } else { "." })))
+    werteliste(orte + zustand.variablen.filter(v => v.da), e)
+  })
+}
+
+/// Der Calliope auf Papier. Die Zeichnung ist dieselbe wie im Browser.
+#let calliope-standbild(zustand, breite, rahmen, ab: false) = {
+  let e = breite / BREIT
+  let g = zustand.geraet
+  let werte = (AB: if ab { "visible" } else { "hidden" }, T: if g.ton > 0 { "visible" } else { "hidden" }, HZ: str(calc.round(g.ton)) + " Hz")
+  for (i, l) in g.led.enumerate() { werte.insert("L" + str(i), str(if l == 0 { 0 } else { .3 + .7 * l * g.hell / 65025 })) }
+  for (i, c) in g.rgb.enumerate() {
+    werte.insert("C" + str(i), c)
+    werte.insert("O" + str(i), str(if c == "#000000" { 0 } else { .3 + .7 * g.rgbhell / 100 }))
+  }
+  let bild = calliope-bild.replace(regex("\\{(\\w+)\\}"), m => werte.at(m.captures.at(0)))
+  box(width: breite, height: HOCH * e, clip: true, fill: white, stroke: 1pt + rahmen, radius: 3pt, {
+    place(top + left, image(bytes(bild), format: "svg", width: 100%, alt: "Calliope mini"))
+    werteliste(zustand.variablen.filter(v => v.da).map(v => v + (farbe: ROT-MC)), e)
   })
 }
 
@@ -225,6 +271,93 @@
   let last = nutzlast(figuren, language, variables, monitors)
   let _ = pruefen(last, language, unsupported)
   standbild(rechne-bild(last, still, seed, answers), last, figuren, width.to-absolute(), luma(70%))
+}
+
+/// Was Scratch und Calliope gemeinsam haben: Bloecke, Standbild, Rahmen und
+/// die Auftraege. `nutzlast` und `papier` sagen, was sie unterscheidet.
+#let aufbau(
+  quelle, nutzlast, figuren, papier, language: none, name: none, start: none, steps: (), still: auto, seed: auto, speed: auto,
+  lage: false, answers: (), height: none, stage-width: auto, gutter: 0pt, max-scale: 100%, unsupported: "error",
+) = {
+  assert(type(height) == length, message:
+    "blockstage: `height` has to be a length such as 330pt, not " + repr(height) + ".")
+  assert(speed in (auto, "slow", "medium", "full"), message:
+    "blockstage: `speed` is \"slow\", \"medium\", \"full\" or auto, not " + repr(speed) + ".")
+  let befehle = if start != none { ((start, "start"),) } + steps
+  for b in befehle {
+    assert(type(b) == array and b.len() == 2 and type(b.at(0)) == int and b.at(0) >= 1 and b.at(1) in SCHRITTE, message:
+      "blockstage: `steps` are pairs of a step number and one of " + SCHRITTE.map(repr).join(", ")
+      + ", for example `((2, \"start\"), (3, \"stop\"))`, not " + repr(b) + ".")
+  }
+  std.layout(platz => {
+    let h = height.to-absolute()
+    let sw = if stage-width == auto {
+      calc.min((h - LEISTE) * BREIT / HOCH, platz.width * .6)
+    } else if type(stage-width) == ratio { platz.width * stage-width } else { stage-width.to-absolute() }
+    let sh = sw * HOCH / BREIT
+    let bb = platz.width - sw - gutter.to-absolute()
+    let sx = platz.width - sw
+
+    let last = nutzlast()
+    let geraet = last.at("geraet", default: false)
+    let befund = pruefen(last, language, unsupported)
+    let papier = papier(rechne-bild(last, still, seed, answers), last, sw)
+    let tempo = if speed != auto { speed } else if (befund.tasten + befund.knoepfe + befund.gesten + befund.fuehler).len() > 0 or befund.maus { "full" } else {
+      let e = rechne-bild(last, auto, seed, answers)
+      if e.bloecke <= 40 and (not e.lebt or e.at("frage", default: none) != none) { "medium" } else { "full" }
+    }
+
+    // Blockst gibt sein SVG nicht heraus, setzt es aber als Bild, und ein Bild
+    // verraet seine Quelle. Alles Weitere entsteht darum in dieser Regel.
+    show image: it => {
+      if it.alt != "Scratch blocks" or type(it.source) != bytes { return it }
+      let teile = if geraet { umrisse-makecode(it.source) } else { umrisse(it.source) }
+      let v = verteile(teile, bb / .75pt, h / .75pt, max-scale / 100%)
+      let f = .75 * v.f
+      let bloecke = teile.zip(v.orte).map(((t, o)) => t.bloecke.map(b => (
+        (b.x + o.x) * f + UEBER.pt(), (b.y - t.y + o.y) * f + UEBER.pt(), b.s * f, b.d))).join()
+      let passt = bloecke.len() == zaehle(last.figuren.first().baum)
+      let dok = (
+        "<!doctype html><meta charset=\"utf-8\"><style>" + stil + "</style><body><script>\nvar DATEN=" + js((
+          name: name,
+          programm: last,
+          kostueme: figuren.map(g => g.kostueme.map(k => "data:" + mime.at(k.art) + ";base64," + base64(k.daten))),
+          tasten: befund.tasten, maus: befund.maus,
+          saat: if seed == auto { none } else { seed },
+          tempo: tempo,
+          lage: lage,
+          geraet: if geraet { (bild: calliope-bild, knoepfe: befund.knoepfe, gesten: befund.gesten,
+            fuehler: befund.fuehler.map(n => (n, FUEHLER.keys().position(k => k == n), ..FUEHLER.at(n).slice(1)))) },
+          deutsch: language.starts-with("de"),
+          uebersprungen: befund.uebersprungen,
+          buehne: (x: (sx + UEBER).pt(), y: UEBER.pt(), b: sw.pt(), h: sh.pt()),
+          umrisse: if passt { bloecke } else { () },
+        )) + ",WASM=\"" + wasm-text + "\";\n" + boot + "</script>"
+      )
+      block(width: platz.width, height: h, spacing: 0pt, {
+        for (i, (t, o)) in teile.zip(v.orte).enumerate() {
+          place(top + left, dx: o.x * f * 1pt, dy: o.y * f * 1pt, image(ausschnitt(it.source, t), format: "svg",
+            width: t.b * f * 1pt, alt: if i == 0 { (if geraet { "MakeCode: " } else { "Scratch: " }) + quelle } else { "" }))
+        }
+        // Das Standbild liegt unter dem Rahmen. `ts-model-still` ist typstages
+        // Name dafuer: im Vortrag verborgen, in Uebersicht und Druck zu sehen.
+        place(top + left, dx: sx, [#block(width: sw, height: sh, papier)<ts-model-still>])
+        place(top + left, dx: -UEBER, dy: -UEBER,
+          // Die Kiste gibt den Platz vor, denn typstage kuerzt auf die Spalte.
+          block(width: platz.width + 2 * UEBER, height: h + 2 * UEBER,
+            embed(html: dok, bridge: name, width: 100%, height: h + 2 * UEBER, fallback: [])))
+      })
+    }
+    set par(leading: 0pt, spacing: 0pt, first-line-indent: 0pt)
+    block(width: 100%, height: h, spacing: 0pt, if geraet {
+      makecode(quelle, language: language, profile: "makecode-calliope", scale: 100%)
+    } else { scratch(quelle, language: language, scale: 100%) })
+  })
+  for (n, was) in befehle {
+    bridge-job(name, (tu: was), at: str(n))
+    // Ein Auftrag allein zaehlt fuer typstage nicht als Schritt.
+    if n > 1 { place(anim(at: n, enter: "none", box(width: 1pt, height: 1pt))) }
+  }
 }
 
 /// A Scratch program that runs on the slide: its blocks on the left, the stage
@@ -288,82 +421,61 @@
   max-scale: 100%,
   unsupported: "error",
 ) = {
-  assert(type(height) == length, message:
-    "blockstage: `height` has to be a length such as 330pt, not " + repr(height) + ".")
-  assert(speed in (auto, "slow", "medium", "full"), message:
-    "blockstage: `speed` is \"slow\", \"medium\", \"full\" or auto, not " + repr(speed) + ".")
   assert(seed == auto or type(seed) == int and seed >= 0, message:
     "blockstage: `seed` is a whole number from 0 on, or auto, not " + repr(seed) + ".")
-  let befehle = if start != none { ((start, "start"),) } + steps
-  for b in befehle {
-    assert(type(b) == array and b.len() == 2 and type(b.at(0)) == int and b.at(0) >= 1 and b.at(1) in SCHRITTE, message:
-      "blockstage: `steps` are pairs of a step number and one of " + SCHRITTE.map(repr).join(", ")
-      + ", for example `((2, \"start\"), (3, \"stop\"))`, not " + repr(b) + ".")
-  }
   let figuren = (hauptfigur(code, figure, x, y, direction, size, visible, name: figure-name),) + actors
-  let quelle = quelltext(code)
-  std.layout(platz => {
-    let h = height.to-absolute()
-    let sw = if stage-width == auto {
-      calc.min((h - LEISTE) * BREIT / HOCH, platz.width * .6)
-    } else if type(stage-width) == ratio { platz.width * stage-width } else { stage-width.to-absolute() }
-    let sh = sw * HOCH / BREIT
-    let bb = platz.width - sw - gutter.to-absolute()
-    let sx = platz.width - sw
+  aufbau(
+    quelltext(code), () => nutzlast(figuren, language, variables, monitors), figuren,
+    (z, last, b) => standbild(z, last, figuren, b, luma(70%), lage: lagetext(position, language)),
+    language: language, name: name, start: start, steps: steps, still: still, seed: seed, speed: speed, lage: position,
+    answers: answers, height: height, stage-width: stage-width, gutter: gutter, max-scale: max-scale, unsupported: unsupported,
+  )
+}
 
-    let last = nutzlast(figuren, language, variables, monitors)
-    let befund = pruefen(last, language, unsupported)
-    let papier = standbild(rechne-bild(last, still, seed, answers), last, figuren, sw, luma(70%), lage: lagetext(position, language))
-    let tempo = if speed != auto { speed } else if befund.tasten.len() > 0 or befund.maus { "full" } else {
-      let e = rechne-bild(last, auto, seed, answers)
-      if e.bloecke <= 40 and (not e.lebt or e.at("frage", default: none) != none) { "medium" } else { "full" }
-    }
+/// The Calliope mini as a plain picture. Takes the arguments of
+/// `calliope-stage` that describe the program, a `width`, and `press`, the
+/// inputs that come before the picture, see `calliope-result`.
+#let calliope-still(
+  code, language: "en", width: 240pt, variables: (:), monitors: auto, sensors: (:), press: (), still: auto, seed: auto, unsupported: "error",
+) = context {
+  let last = geraet-nutzlast(code, language, variables, monitors, sensors)
+  let b = pruefen(last, language, unsupported)
+  calliope-standbild(rechne-bild(last + (druecke: druecke(press)), still, seed, ()), width.to-absolute(), luma(70%), ab: "ab" in b.knoepfe)
+}
 
-    // Blockst gibt sein SVG nicht heraus, setzt es aber als Bild, und ein Bild
-    // verraet seine Quelle. Alles Weitere entsteht darum in dieser Regel.
-    show image: it => {
-      if it.alt != "Scratch blocks" or type(it.source) != bytes { return it }
-      let teile = umrisse(it.source)
-      let v = verteile(teile, bb / .75pt, h / .75pt, max-scale / 100%)
-      let f = .75 * v.f
-      let bloecke = teile.zip(v.orte).map(((t, o)) => t.bloecke.map(b => (
-        (b.x + o.x) * f + UEBER.pt(), (b.y - t.y + o.y) * f + UEBER.pt(), b.s * f, b.d))).join()
-      let passt = bloecke.len() == zaehle(last.figuren.first().baum)
-      let dok = (
-        "<!doctype html><meta charset=\"utf-8\"><style>" + stil + "</style><body><script>\nvar DATEN=" + js((
-          name: name,
-          programm: last,
-          kostueme: figuren.map(g => g.kostueme.map(k => "data:" + mime.at(k.art) + ";base64," + base64(k.daten))),
-          tasten: befund.tasten, maus: befund.maus,
-          saat: if seed == auto { none } else { seed },
-          tempo: tempo,
-          lage: position,
-          deutsch: language.starts-with("de"),
-          uebersprungen: befund.uebersprungen,
-          buehne: (x: (sx + UEBER).pt(), y: UEBER.pt(), b: sw.pt(), h: sh.pt()),
-          umrisse: if passt { bloecke } else { () },
-        )) + ",WASM=\"" + wasm-text + "\";\n" + boot + "</script>"
-      )
-      block(width: platz.width, height: h, spacing: 0pt, {
-        for (i, (t, o)) in teile.zip(v.orte).enumerate() {
-          place(top + left, dx: o.x * f * 1pt, dy: o.y * f * 1pt, image(ausschnitt(it.source, t), format: "svg",
-            width: t.b * f * 1pt, alt: if i == 0 { "Scratch: " + quelle } else { "" }))
-        }
-        // Das Standbild liegt unter dem Rahmen. `ts-model-still` ist typstages
-        // Name dafuer: im Vortrag verborgen, in Uebersicht und Druck zu sehen.
-        place(top + left, dx: sx, [#block(width: sw, height: sh, papier)<ts-model-still>])
-        place(top + left, dx: -UEBER, dy: -UEBER,
-          // Die Kiste gibt den Platz vor, denn typstage kuerzt auf die Spalte.
-          block(width: platz.width + 2 * UEBER, height: h + 2 * UEBER,
-            embed(html: dok, bridge: name, width: 100%, height: h + 2 * UEBER, fallback: [])))
-      })
-    }
-    set par(leading: 0pt, spacing: 0pt, first-line-indent: 0pt)
-    block(width: 100%, height: h, spacing: 0pt, scratch(quelle, language: language, scale: 100%))
-  })
-  for (n, was) in befehle {
-    bridge-job(name, (tu: was), at: str(n))
-    // Ein Auftrag allein zaehlt fuer typstage nicht als Schritt.
-    if n > 1 { place(anim(at: n, enter: "none", box(width: 1pt, height: 1pt))) }
-  }
+/// A MakeCode program that runs on the slide: its blocks on the left, a
+/// Calliope mini on the right, with working buttons and sensors.
+///
+/// `code` is MakeCode text as Blockst's `makecode` reads it. `sensors` gives
+/// sensors another start value, such as `(temperature: 30, light: 10)`; `x`,
+/// `y` and `z` are the acceleration. Every sensor the program reads gets a
+/// slider. `press` are the inputs before the picture on paper, see
+/// `calliope-result`. All other arguments are those of `scratch-stage`.
+#let calliope-stage(
+  code,
+  language: "en",
+  name: "calliope",
+  variables: (:),
+  monitors: auto,
+  sensors: (:),
+  press: (),
+  start: none,
+  steps: (),
+  still: auto,
+  seed: auto,
+  speed: auto,
+  height: 330pt,
+  stage-width: auto,
+  gutter: 18pt,
+  max-scale: 100%,
+  unsupported: "error",
+) = {
+  assert(seed == auto or type(seed) == int and seed >= 0, message:
+    "blockstage: `seed` is a whole number from 0 on, or auto, not " + repr(seed) + ".")
+  aufbau(
+    quelltext(code), () => geraet-nutzlast(code, language, variables, monitors, sensors) + (druecke: druecke(press)), (),
+    (z, last, b) => calliope-standbild(z, b, luma(70%), ab: last.figuren.first().baum.any(k => k.id == "device_button_event" and k.parts.any(p => p.at("value", default: "") == "A+B"))),
+    language: language, name: name, start: start, steps: steps, still: still, seed: seed, speed: speed,
+    height: height, stage-width: stage-width, gutter: gutter, max-scale: max-scale, unsupported: unsupported,
+  )
 }

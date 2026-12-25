@@ -2,6 +2,7 @@
 
 Scratch-Programme, die auf der Folie laufen: links die Blöcke, gesetzt mit
 [blockst](https://github.com/Loewe1000/blockst), rechts eine Bühne, auf der dasselbe Programm läuft.
+Ebenso MakeCode-Programme auf einem gezeichneten Calliope mini.
 Für Decks mit [typstage](https://github.com/Loewe1000/typstage). Erster Prototyp.
 
 ```typ
@@ -28,7 +29,7 @@ Im HTML läuft das Programm ab Schritt 2. Im PDF und im Handout steht der Endzus
 `typst` ab 0.15 und das lokale typstage 0.6.0 genügen. Installiert wird nichts, der Paketpfad liegt in `build/`.
 
 ```bash
-bash scripts/beispiele.sh    # build/informatik.html, .pdf und -handout.pdf
+bash scripts/beispiele.sh    # build/calliope.html, .pdf und -handout.pdf, ebenso informatik und ablauf
 bash scripts/pruefen.sh      # alle Prüfungen, braucht Node ab 21 und Chrome
 bash scripts/build.sh        # nur nach Änderungen in rust/, braucht rustup
 ```
@@ -42,6 +43,8 @@ Liegt typstage woanders, nennt `TYPSTAGE=/pfad/zu/0.6.0` den Ort.
 | `scratch-stage(code, ..)` | Blöcke und Bühne auf der Folie |
 | `scratch-still(code, width: ..)` | nur das Standbild, etwa für ein Arbeitsblatt |
 | `scratch-result(code, ..)` | Endzustand als Daten (Ort, Variablen, Spur), braucht `context` |
+| `calliope-stage(code, ..)` | MakeCode-Blöcke und Calliope mini auf der Folie |
+| `calliope-still`, `calliope-result` | dasselbe als Bild und als Daten (LEDs, RGB, Ton, Variablen) |
 | `actor(name, code: .., figure: .., x: .., y: ..)` | weitere Figur mit eigenem Programm |
 | `costume(read("schiff.svg"), width: 48)` | eigenes Kostüm aus SVG, PNG, JPEG, GIF oder WebP |
 
@@ -78,7 +81,40 @@ Die vollständige Liste steht über `scratch-stage` in `src/buehne.typ`.
   `start` und `steps` laufen auch ohne Zeiger über das gewöhnliche Weiterblättern.
 - Beim Verlassen der Folie hält das Programm an.
 
-## Was geht und was nicht
+## Calliope mini
+
+```typ
+#calliope-stage(language: "de", start: 2, ```
+wenn Knopf [A v] geklickt
+  ändere [Punkte v] um (1)
+  zeige Zahl (Punkte)
+ende
+```)
+```
+
+Der Text ist der von Blocksts `makecode`. Start, Tempo, Einzelschritt, `still`, `seed`, `variables` und
+`monitors` sind wie bei Scratch. Neu sind:
+
+| Angabe | Bedeutung |
+|---|---|
+| `sensors` | Anfangswerte der Fühler: `temperature`, `light`, `sound`, `x`, `y`, `z`, etwa `(light: 40)` |
+| `press` | Eingaben vor dem Bild auf Papier: `((1, "A"), (2, "shake"), (3, (light: 200)))`, Zeit in Sekunden |
+
+- Die Knöpfe A und B und die Kontakte P0 bis P3 lassen sich anklicken, A und B auch mit den Tasten `a` und `b`.
+  Wie am Gerät zählt ein Druck beim Loslassen. Bewegungen und Fühler, die das Programm benutzt, stehen als Knopf
+  und Regler unter dem Calliope.
+- Geht: LED-Matrix, Laufschrift, Symbole, Pfeile, Säulendiagramm, RGB-LEDs, Töne und Melodien, Pausen, alle
+  Schleifen, Bedingungen, Variablen, Rechnen, Texte, Schütteln und Neigen, Temperatur, Licht, Lautstärke,
+  Beschleunigung.
+- Geht nicht: Funk, Motoren, Servos, Grove-Sensoren, Funktionen, Listen, »abbrechen«, »ansonsten wenn«.
+- Der Ton kommt nur aus dem Fenster für den Beamer, nicht vom Pult. Der Browser gibt ihn frei, sobald dort einmal
+  geklickt oder eine Taste gedrückt wurde.
+- Anzeigedauer von Symbolen, Text und Zahlen folgt der Quelle von MakeCode. Am echten Gerät ist sie nicht
+  nachgemessen. Eine Note der Melodie dauert einen Schlag. RGB-LEDs zeigen drei gleiche Lampen wie der
+  Calliope mini 3.
+- Umlaute erscheinen in der Laufschrift als Fragezeichen, weil die Schrift des Geräts sie nicht enthält.
+
+## Was geht und was nicht (Scratch)
 
 Geht: Bewegung, Drehen, Position, Rand und Abprallen, Stift und Stempel, sagen und denken, Kostüme, Größe,
 warten, Schleifen, Bedingungen, Nachrichten, Tasten, Maus, fragen, Stoppuhr, Variablen, Operatoren, Zufall,
@@ -118,7 +154,8 @@ Stand Dezember 2026:
 | leopard mit sb-edit | MIT | führt JavaScript-Klassen aus, die erst aus .sb3 übersetzt werden müssen |
 | Scratch als WASM | | in einer kurzen Suche nichts Brauchbares gefunden |
 
-Keine davon könnte beim Übersetzen in Typst das Standbild rechnen. Übernommen wurde kein fremder Code.
+Keine davon könnte beim Übersetzen in Typst das Standbild rechnen. Übernommen wurde kein fremder Code, beim
+Calliope nur Schrift und Symbole der LED-Matrix (siehe Lizenz).
 
 `model` aus typstage taugt nicht als Bühne: Es bewegt feste Formen auf vorberechneten Wegen und kennt weder
 Eingaben noch Knöpfe. `embed` mit einem eigenen Rahmen kann beides.
@@ -132,6 +169,7 @@ Eingaben noch Knöpfe. `embed` mit einem eigenen Rahmen kann beides.
 3. Aufrufe eigener Blöcke ohne `call` erkennen, wenn die Definition im Text steht.
 4. Eine Definition als eigenes Skript setzen, auch wenn sie nicht vorn steht.
 5. Parameter im Rumpf rosa statt orange setzen.
+6. MakeCode: »ansonsten wenn«, »spiele Ton … für … Schlag« und »runde« erkennen; Ereignisblöcke mit Abstand setzen.
 
 **typstage**
 1. Ein Rückweg vom Saal zum Pult für `bridge`-Rahmen.
@@ -148,3 +186,7 @@ Eingaben noch Knöpfe. `embed` mit einem eigenen Rahmen kann beides.
 
 MIT. Die Figuren sind eigens gezeichnet. Scratch ist eine Marke der Scratch Foundation; dieses Paket steht in
 keiner Verbindung zu ihr.
+
+Schrift und Symbole der LED-Matrix stammen aus microbit-dal und pxt-calliope, beide MIT; die Texte stehen in
+`LICENSE-THIRD-PARTY`. Der Calliope ist eigens und vereinfacht gezeichnet. Calliope mini und MakeCode sind Marken
+der Calliope gGmbH und von Microsoft; auch zu ihnen besteht keine Verbindung.

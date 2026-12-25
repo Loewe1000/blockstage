@@ -39,4 +39,17 @@ body{position:absolute;inset:0;user-select:none;-webkit-user-select:none}
 #leiste #tempo button{height:28px;min-width:0;border:0;border-radius:0;padding:0;width:34px;color:#56616d}
 #leiste #tempo button[aria-pressed=true]{background:#3d4a5c;color:#fff}
 #tempo.eng button[aria-pressed=false]{display:none}
+.geraet #marken rect{fill:#0c3d14}
+.geraet #werte b{background:#c4314b}
+#platte{position:relative}
+#platte svg{display:block;width:100%;height:100%}
+#platte .frei{cursor:pointer;touch-action:none}
+#platte .frei:hover{filter:brightness(1.12)}
+#platte .unten{filter:brightness(.7)!important}
+#fuss{position:absolute;left:2.5%;right:2.5%;bottom:2.5%;display:flex;align-items:end;justify-content:center;gap:.9em}
+#fuss button{font:inherit;padding:.4em .8em;border:1px solid #9aa1a9;border-radius:4px;background:#fff;color:inherit;cursor:pointer;white-space:nowrap}
+#fuss button:hover{background:#eceff2}
+#fuss button:active{background:#d5dae0}
+#fuss label{display:grid;gap:.15em;flex:1;max-width:14em;min-width:0;font-variant-numeric:tabular-nums;white-space:nowrap}
+#fuss input{width:100%;margin:0;height:1.2em;accent-color:#3d4a5c;cursor:pointer}
 @media print{html,body{background:none}body>*{display:none!important}}

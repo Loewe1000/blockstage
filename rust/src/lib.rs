@@ -2,6 +2,7 @@
 //! `standbild`; der Browser laedt dieselbe Datei und fuehrt das Programm mit
 //! den Funktionen `b_…` aus.
 
+mod bilder;
 mod json;
 mod maschine;
 mod programm;
@@ -20,6 +21,10 @@ fn pruefe(q: &J) -> String {
     });
     o.push_str(",\"tasten\":");
     schreib_liste(&mut o, &p.tasten, |o, t| schreib_text(o, t));
+    for (n, l) in [("knoepfe", &p.knoepfe), ("gesten", &p.gesten), ("fuehler", &p.fuehler)] {
+        o.push_str(&format!(",\"{n}\":"));
+        schreib_liste(&mut o, l, |o, t| schreib_text(o, t));
+    }
     o.push_str(&format!(",\"maus\":{},\"fragt\":{},\"lose\":{}}}", p.maus, p.fragt, p.lose));
     o
 }
@@ -34,13 +39,24 @@ fn standbild(q: &J) -> String {
     let mut lauf = |m: &mut Maschine, bilder: u32, bloecke: u64| {
         let mut b = 0;
         m.flagge(saat);
+        let mut druecke = q.get("druecke").liste().iter().peekable();
         loop {
+            while let Some(d) = druecke.next_if(|d| d.liste()[0].zahl(0.0) as u32 <= m.bild) {
+                let d = d.liste();
+                match d[1].str() {
+                    "t" => { m.taste(d[2].str(), true); m.taste(d[2].str(), false); }
+                    "g" => m.geste(d[2].str()),
+                    _ => m.fuehle(d[2].zahl(0.0) as usize, d[3].zahl(0.0)),
+                }
+            }
             if m.frage.is_some() {
                 match antworten.next() { Some(a) => m.antworte(&programm::wert(a).text()), None => return false }
             }
             if b >= bloecke { return true; }
             match m.mikro() {
                 Nach::Block => b += 1,
+                // Auf eine spaetere Eingabe wartet auch, wer gerade ruht.
+                Nach::Ruhe if druecke.peek().is_some() && m.bild < bilder => {}
                 Nach::Ruhe => return true,
                 Nach::Bild if m.bild >= bilder => return false,
                 _ => {}
@@ -148,6 +164,10 @@ pub extern "C" fn b_n() -> f64 { mit(|m| m.n as f64) }
 pub extern "C" fn b_lebt() -> i32 { mit(|m| m.lebt() as i32 + 2 * m.horcht() as i32) }
 #[no_mangle]
 pub extern "C" fn b_taste(n: usize, unten: i32) { let t = puffer(n); mit(|m| m.taste(&t, unten != 0)) }
+#[no_mangle]
+pub extern "C" fn b_geste(n: usize) { let t = puffer(n); mit(|m| m.geste(&t)) }
+#[no_mangle]
+pub extern "C" fn b_fuehler(i: usize, z: f64) { mit(|m| m.fuehle(i, z)) }
 #[no_mangle]
 pub extern "C" fn b_maus(x: f64, y: f64) { mit(|m| m.maus_bei(x, y)) }
 #[no_mangle]

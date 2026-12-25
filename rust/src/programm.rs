@@ -4,6 +4,10 @@
 
 use crate::json::J;
 
+#[path = "makecode.rs"]
+mod makecode;
+pub use makecode::FUEHLER;
+
 #[derive(Clone, Debug)]
 pub enum Wert {
     Zahl(f64),
@@ -12,7 +16,7 @@ pub enum Wert {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Rechne { Plus, Minus, Mal, Durch, Mod, Zufall, Verbinde, Zeichen }
+pub enum Rechne { Plus, Minus, Mal, Durch, Mod, Zufall, Verbinde, Zeichen, Hoch, Rest, Min, Max }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Vergleich { Kleiner, Gleich, Groesser, Enthaelt }
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -45,7 +49,17 @@ pub enum Aus {
     BeruehrtFigur(usize),
     AbstandMaus,
     AbstandFigur(usize),
+    // Calliope
+    Fuehler(usize),
+    Gedrueckt(String),
+    Led(Box<Aus>, Box<Aus>),
+    Rgb(Box<Aus>, Box<Aus>, Box<Aus>),
 }
+
+#[derive(Clone, Debug)]
+pub enum Schalte { An, Aus, Um, Hell(Aus) }
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Spiele { BisZumEnde, Nebenher, Immer }
 
 #[derive(Clone, Copy, Debug)]
 pub enum Ziel { Maus, Zufall, Figur(usize) }
@@ -94,7 +108,26 @@ pub enum Tu {
     StoppDieses,
     StoppAndere,
     Rufe(usize, Vec<Aus>),
+    // Calliope
+    /// Wert, Millisekunden je Spalte, Zahl?
+    Schrift(Aus, Aus, bool),
+    /// 25 Bit, Millisekunden
+    Bild(u32, Aus),
+    LedLeer,
+    LedSetze(Aus, Aus, Schalte),
+    LedHell(Aus),
+    Balken(Aus, Aus),
+    /// Eine Farbe fuer alle oder drei, Helligkeit in Prozent
+    Leuchte(Vec<Aus>, Aus),
+    Ton(Aus),
+    TonAus,
+    Melodie(Vec<f64>, Aus, Spiele),
+    Taktbeginn,
+    Taktende(Aus),
     // Steuerung
+    Fuer(usize, Aus, usize),
+    /// Wie `Zurueck`, aber das Bild ist in jedem Fall fertig.
+    ZurueckBild(usize),
     Wiederhole(Aus),
     /// Kopf der Schleife: Zaehler pruefen, sonst hinter das Ende springen.
     Zaehle(usize),
@@ -120,6 +153,10 @@ pub enum Kopf {
     Taste(String),
     Klick,
     Nachricht(usize),
+    /// Laeuft, sobald das Programm vom Start fertig ist.
+    Dauer,
+    Druck(String),
+    Geste(String),
 }
 
 pub struct Skript { pub figur: usize, pub kopf: Kopf, pub start: usize }
@@ -151,6 +188,12 @@ pub struct Programm {
     pub maus: bool,
     pub fragt: bool,
     pub lose: u32,
+    /// Ein Calliope statt einer Buehne, mit dem, was das Programm davon braucht.
+    pub geraet: bool,
+    pub knoepfe: Vec<String>,
+    pub gesten: Vec<String>,
+    pub fuehler: Vec<String>,
+    pub fuehlerwerte: [f64; 6],
 }
 
 fn klein(s: &str) -> String { s.trim().to_lowercase() }
@@ -305,6 +348,9 @@ impl Bauer<'_> {
     fn ausdruck(&mut self, b: &J) -> Aus {
         let id = b.get("id").str();
         let e = eingaben(b);
+        if self.p.geraet {
+            if let Some(a) = self.mc_ausdruck(b, id, &e) { return a; }
+        }
         macro_rules! a { ($i:expr) => { Box::new(self.eingabe(e.get($i))) } }
         match id {
             "OPERATORS_ADD" => Aus::Bin(Rechne::Plus, a!(0), a!(1)),
@@ -422,7 +468,26 @@ impl Bauer<'_> {
 
     fn folge(&mut self, l: &[J]) { for b in l { self.anweisung(b); } }
 
+    /// Bedingung `c` mit den beiden Zweigen von `b`.
+    fn falls(&mut self, b: &J, c: Aus) {
+        let kopf = self.op(Tu::Falls(c.clone(), 0));
+        self.folge(b.get("body").liste());
+        let sonst = b.get("else-body").liste();
+        let ziel = if sonst.is_empty() {
+            self.hier()
+        } else {
+            let s = self.still(Tu::Sprung(0));
+            let z = self.hier();
+            self.folge(sonst);
+            let ende = self.hier();
+            self.p.ops[s].tu = Tu::Sprung(ende);
+            z
+        };
+        self.p.ops[kopf].tu = Tu::Falls(c, ziel);
+    }
+
     fn anweisung(&mut self, b: &J) {
+        if self.p.geraet { return self.mc_anweisung(b); }
         self.zeile = b.get("line").zahl(0.0) as u32;
         let e = eingaben(b);
         macro_rules! a { ($i:expr) => { self.eingabe(e.get($i)) } }
@@ -544,20 +609,7 @@ impl Bauer<'_> {
             }
             "CONTROL_IF" | "CONTROL_IF_ELSE" => {
                 let c = a!(0);
-                let kopf = self.op(Tu::Falls(c.clone(), 0));
-                self.folge(b.get("body").liste());
-                let sonst = b.get("else-body").liste();
-                let ziel = if sonst.is_empty() {
-                    self.hier()
-                } else {
-                    let s = self.still(Tu::Sprung(0));
-                    let z = self.hier();
-                    self.folge(sonst);
-                    let ende = self.hier();
-                    self.p.ops[s].tu = Tu::Sprung(ende);
-                    z
-                };
-                self.p.ops[kopf].tu = Tu::Falls(c, ziel);
+                self.falls(b, c);
                 return;
             }
             "scratchblocks:end" => { self.klage("ende", als_text(b)); return; }
@@ -669,6 +721,8 @@ pub fn baue(q: &J) -> Programm {
         namen: figuren.iter().map(|f| f.get("name").str().to_string()).collect(),
         procs: vec![], params: vec![], gesetzt: vec![], gelesen: vec![], zeile: 0, quelle: q,
     };
+    b.p.geraet = q.get("geraet").bool(false);
+    for (i, n) in FUEHLER.iter().enumerate() { b.p.fuehlerwerte[i] = q.get("fuehler").get(n).zahl(0.0); }
     for f in figuren {
         b.p.figuren.push(FigurDef {
             x: f.get("x").zahl(0.0),
@@ -690,7 +744,7 @@ pub fn baue(q: &J) -> Programm {
     }
     for (i, f) in figuren.iter().enumerate() {
         b.figur = i;
-        b.figur(f.get("baum").liste());
+        if b.p.geraet { b.mc_programm(f.get("baum").liste()) } else { b.figur(f.get("baum").liste()) }
     }
     // Eine Variable, die niemand setzt, ist meist ein vertippter Block: Blockst
     // liest jeden unbekannten runden Block als Variablennamen.

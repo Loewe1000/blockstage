@@ -1,7 +1,7 @@
 // Vom Text zum Programm: Blockst liest, die Maschine prueft, und was nicht
 // laeuft, wird hier zu einer Meldung, mit der man etwas anfangen kann.
 
-#import "@preview/blockst:0.4.1": scratch-parse
+#import "@preview/blockst:0.4.1": makecode-parse, scratch-parse
 #import "figuren.typ": actor
 
 #let maschine = plugin("../assets/maschine.wasm")
@@ -10,7 +10,7 @@
 #let quelltext(code) = {
   let t = if type(code) == content and code.func() == raw { code.text } else { code }
   assert(type(t) == str, message:
-    "blockstage: the program is Scratch text, as a string or a raw block, not " + str(type(t)) + ".")
+    "blockstage: the program is block text, as a string or a raw block, not " + str(type(t)) + ".")
   t
 }
 
@@ -30,6 +30,25 @@
   variablen: variables,
   anzeige: if monitors == auto { none } else if monitors == none { () } else { monitors },
 )
+
+/// Was die Fuehler anzeigen, wenn niemand sie verstellt, und ihr Bereich.
+#let FUEHLER = (temperature: (21, -5, 50), light: (128, 0, 255), sound: (0, 0, 255), x: (0, -1023, 1023), y: (0, -1023, 1023), z: (-1023, -1023, 1023))
+
+/// Dasselbe fuer einen Calliope: ein Programm, keine Figuren.
+#let geraet-nutzlast(code, language, variables, monitors, sensors) = {
+  for (n, w) in sensors {
+    assert(n in FUEHLER and type(w) in (int, float), message:
+      "blockstage: `sensors` sets " + FUEHLER.keys().join(", ") + " to a number, not " + repr(n) + ": " + repr(w) + ".")
+  }
+  (
+    geraet: true,
+    figuren: ((name: "Calliope", sichtbar: false, kostueme: (),
+      baum: makecode-parse(quelltext(code), language: language, profile: "makecode-calliope")),),
+    fuehler: FUEHLER.pairs().map(((n, w)) => (n, sensors.at(n, default: w.at(0)))).to-dict(),
+    variablen: variables,
+    anzeige: if monitors == auto { none } else if monitors == none { () } else { monitors },
+  )
+}
 
 #let saetze = (
   de: (
@@ -65,7 +84,35 @@
     trotzdem: "With `unsupported: \"skip\"` these blocks are skipped.",
   ),
 )
-#let satz(language) = saetze.at(if language.starts-with("de") { "de" } else { "en" })
+/// Was am Calliope anders heisst.
+#let geraetesaetze = (
+  de: (
+    kopf: "Dieses Programm kann der Calliope hier nicht ausführen.",
+    unbekannt: t => "»" + t + "« ist kein MakeCode-Block. Vertippt? Der Wortlaut muss dem Editor entsprechen, etwa »zeige Zahl (0)«.",
+    fehlt: t => "»" + t + "« kennt MakeCode, aber dieser Calliope kann es nicht (noch nicht: Funk, Motoren, Servos, Grove-Sensoren, Funktionen, Listen, abbrechen).",
+    sonstwenn: t => "»" + t + "« kann Blockst nicht setzen. Stattdessen im »ansonsten« ein neues »wenn« beginnen.",
+    knopf: t => "Einen Knopf oder Pin »" + t + "« gibt es hier nicht. Es gehen A, B, A+B und P0 bis P3.",
+    symbol: t => "Ein Symbol »" + t + "« gibt es nicht. Beispiele: Herz, kleines Herz, Ja, Nein, glücklich, traurig, Haus, Schmetterling.",
+    matrix: t => "»zeige LEDs« braucht 25 Zeichen aus # und Punkt, etwa [.#.#.|#####|#####|.###.|..#..], nicht »" + t + "«.",
+    geste: t => "Die Bewegung »" + t + "« gibt es hier nicht. Es gehen: geschüttelt, nach links, rechts, vorne und hinten neigen.",
+    klang: t => "»" + t + "« kann hier nicht klingen. Es geht »(Melodie [C D E F - - - -] mit Tempo (120) (bpm))« mit den Noten C bis B, C5 und -.",
+  ),
+  en: (
+    kopf: "The Calliope here cannot run this program.",
+    unbekannt: t => "\"" + t + "\" is not a MakeCode block. A typo? The wording has to be the editor's, such as \"show number (0)\".",
+    fehlt: t => "\"" + t + "\" is a MakeCode block, but this Calliope cannot run it (not yet: radio, motors, servos, Grove sensors, functions, lists, break).",
+    sonstwenn: t => "Blockst cannot typeset \"" + t + "\". Start a new \"if\" inside \"else\" instead.",
+    knopf: t => "There is no button or pin \"" + t + "\" here. Known are A, B, A+B and P0 to P3.",
+    symbol: t => "There is no icon \"" + t + "\". Examples: heart, small heart, yes, no, happy, sad, house, butterfly.",
+    matrix: t => "\"show leds\" takes 25 characters # and ., such as [.#.#.|#####|#####|.###.|..#..], not \"" + t + "\".",
+    geste: t => "The gesture \"" + t + "\" is not available. Known are shake, tilt left, tilt right, logo up and logo down.",
+    klang: t => "\"" + t + "\" cannot be played. Known is \"(melody [C D E F - - - -] at tempo (120) (bpm))\" with the notes C to B, C5 and -.",
+  ),
+)
+#let satz(language, geraet: false) = {
+  let k = if language.starts-with("de") { "de" } else { "en" }
+  saetze.at(k) + if geraet { geraetesaetze.at(k) }
+}
 
 /// Pruefen und melden. Gibt zurueck, was die Buehne ueber das Programm wissen
 /// muss: Tasten, Maus, Fragen, und was uebersprungen wird.
@@ -73,7 +120,7 @@
   assert(unsupported in ("error", "skip"), message:
     "blockstage: `unsupported` is \"error\" or \"skip\", not " + repr(unsupported) + ".")
   let r = json(maschine.pruefen(bytes(json.encode(last))))
-  let s = satz(language)
+  let s = satz(language, geraet: last.at("geraet", default: false))
   let zeilen = r.fehler.map(f => {
     let wo = if f.zeile > 0 {
       (s.block)(f.zeile, if f.figur > 0 { last.figuren.at(f.figur).name }) + ": "
@@ -97,6 +144,22 @@
 #let rechne-bild(last, still, seed, answers) = json(maschine.standbild_json(bytes(json.encode(
   last + (bis: bis(still), saat: if seed == auto { 1 } else { seed }, antworten: answers)))))
 
+/// Eingaben fuers Papier: Zeit in Bildern, Art, Name oder Nummer, Wert.
+#let druecke(l) = l.map(((zeit, was)) => {
+  let b = calc.round(zeit * 30)
+  if type(was) == dictionary {
+    let ((n, w),) = was.pairs()
+    assert(n in FUEHLER, message: "blockstage: `press` knows no sensor " + repr(n) + ".")
+    (b, "w", FUEHLER.keys().position(k => k == n), w)
+  } else {
+    let k = lower(was).replace("+", "")
+    if k in ("shake", "left", "right", "front", "back") { (b, "g", k, 0) } else {
+      assert(k in ("a", "b", "ab", "p0", "p1", "p2", "p3"), message: "blockstage: `press` knows no button " + repr(was) + ".")
+      (b, "t", k, 0)
+    }
+  }
+})
+
 #let hauptfigur(code, figure, x, y, direction, size, visible, name: "Figur") = actor(
   name, code: code, figure: figure, x: x, y: y, direction: direction, size: size, visible: visible)
 
@@ -118,5 +181,24 @@
     variables: z.variablen.map(v => (v.name, v.wert)).to-dict(),
     seconds: z.bild / 30, frames: z.bild, blocks: z.schritt, running: z.lebt,
     trail: z.spur.filter(s => s.at(0) == 0).map(s => s.at(4).chunks(2)),
+  )
+}
+
+/// Run a MakeCode program for the Calliope mini at compile time.
+///
+/// `press` is a list of inputs as pairs `(seconds, what)`, with a button
+/// (`"A"`, `"B"`, `"A+B"`, `"P0"`), `"shake"` or a sensor value `(light: 20)`.
+/// The result has `leds` (five rows of brightnesses), `rgb`, `tone` in hertz,
+/// `variables`, `seconds`, `blocks` and `running`. Needs a context.
+#let calliope-result(
+  code, language: "en", variables: (:), sensors: (:), press: (), still: auto, seed: auto,
+) = {
+  let last = geraet-nutzlast(code, language, variables, auto, sensors)
+  let _ = pruefen(last, language, "error")
+  let z = rechne-bild(last + (druecke: druecke(press)), still, seed, ())
+  (
+    leds: z.geraet.led.chunks(5), rgb: z.geraet.rgb, tone: z.geraet.ton,
+    variables: z.variablen.map(v => (v.name, v.wert)).to-dict(),
+    seconds: z.bild / 30, blocks: z.bloecke, running: z.lebt,
   )
 }

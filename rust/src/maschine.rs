@@ -10,6 +10,7 @@
 //! dabei etwas Sichtbares geaendert, ist das Bild fertig; wenn nicht, laufen
 //! die Skripte im selben Bild weiter.
 
+use crate::bilder::SCHRIFT;
 use crate::json::{schreib_liste, schreib_text, schreib_zahl};
 use crate::programm::*;
 
@@ -43,6 +44,42 @@ enum Warten {
     Gleiten { x0: f64, y0: f64, x1: f64, y1: f64, ab: u32, dauer: u32 },
     Frage(u32),
     Skripte(Vec<u32>),
+    /// Die Matrix gehoert bis dahin diesem Faden.
+    Matrix(u32),
+    Laufschrift { spalten: Vec<u8>, ab: u32, je: f64 },
+    Klang(u32),
+}
+
+/// Was der Calliope gerade zeigt, spielt und fuehlt.
+#[derive(Default)]
+struct Geraet {
+    led: [u8; 25],
+    hell: u8,
+    rgb: [[u8; 3]; 3],
+    rgb_hell: f64,
+    /// Toene mit Dauer in Bildern, Beginn, von vorn?
+    ton: Option<(Vec<(f64, u32)>, u32, bool)>,
+    fuehler: [f64; 6],
+    /// A und B zugleich gehalten; danach zaehlt keiner mehr einzeln.
+    beide: bool,
+    beide_los: bool,
+    /// Ereignisse, die auf ihr noch laufendes Skript warten.
+    schlange: Vec<u32>,
+}
+/// So viele Ereignisse merkt sich das Geraet, wie das echte.
+const SCHLANGE: u32 = 10;
+
+/// Zeichen zu Spalten: fuenf breit, eine frei. Was die Schrift nicht kennt,
+/// also auch Umlaute, ist auf dem Geraet ein Fragezeichen.
+fn spalten(t: &str) -> Vec<u8> {
+    let mut o = vec![];
+    for c in t.chars() {
+        let c = if (' '..='~').contains(&c) { c } else { '?' };
+        let z = &SCHRIFT[(c as usize - 32) * 5..][..5];
+        for s in 0..5 { o.push((0..5).fold(0, |m, y| m | (z[y] >> (4 - s) & 1) << y)); }
+        o.push(0);
+    }
+    o
 }
 
 const FUGE: usize = usize::MAX;
@@ -114,6 +151,7 @@ pub struct Maschine {
     /// Gelaufene Bloecke der gezeigten Figur.
     pub bloecke: u32,
     blasen: u32,
+    g: Geraet,
 }
 
 fn sauber(z: f64) -> f64 {
@@ -272,6 +310,7 @@ impl Maschine {
             naechster: 1, n: 0, bild: 0, im_bild: false, dran: 0, runde: 0, tat: false, neu_malen: false,
             im_bild_bloecke: 0, uhr_ab: 0, frage: None, antwort: String::new(), unten: vec![],
             maus: (0.0, 0.0, false), wuerfel: 1, meldung: None, schritt: 0, bloecke: 0, blasen: 0,
+            g: Geraet::default(),
         };
         m.zurueck(1);
         m
@@ -296,12 +335,16 @@ impl Maschine {
         self.bloecke = 0;
         self.maus = (0.0, 0.0, false);
         self.wuerfel = saat;
+        self.g = Geraet { hell: 255, rgb_hell: 100.0, fuehler: self.p.fuehlerwerte, schlange: vec![0; self.p.skripte.len()], ..Default::default() };
     }
 
     pub fn flagge(&mut self, saat: u64) {
         self.zurueck(saat);
         self.uhr_ab = 1; // Das erste Bild ist der Zeitpunkt null.
-        self.wecke(|s| s.kopf == Kopf::Flagge, true);
+        let start = self.wecke(|s| s.kopf == Kopf::Flagge, true);
+        for nr in self.wecke(|s| s.kopf == Kopf::Dauer, true) {
+            if let Some(f) = self.faeden.iter_mut().find(|f| f.nr == nr) { f.warten = Warten::Skripte(start.clone()); }
+        }
     }
 
     fn wecke(&mut self, passt: impl Fn(&Skript) -> bool, neustart: bool) -> Vec<u32> {
@@ -321,22 +364,74 @@ impl Maschine {
         nrn
     }
 
-    pub fn lebt(&self) -> bool { self.faeden.iter().any(|f| !f.fertig) }
+    pub fn lebt(&self) -> bool { self.faeden.iter().any(|f| !f.fertig) || self.klingt() || self.g.schlange.iter().any(|n| *n > 0) }
+
+    /// Spielt eine Melodie, die irgendwann aufhoert?
+    fn klingt(&self) -> bool {
+        self.g.ton.as_ref().is_some_and(|(t, ab, immer)| !immer && self.bild < ab + t.iter().map(|t| t.1).sum::<u32>())
+    }
+    fn hertz(&self) -> f64 {
+        let Some((t, ab, immer)) = &self.g.ton else { return 0.0 };
+        let alle: u32 = t.iter().map(|t| t.1).sum();
+        let mut b = self.bild.saturating_sub(*ab);
+        if *immer { b %= alle.max(1); }
+        for (h, d) in t { if b < *d { return *h; } b -= d; }
+        0.0
+    }
 
     /// Auch wenn gerade nichts laeuft, kann ein Kopfblock noch auf etwas warten.
     pub fn horcht(&self) -> bool {
-        self.p.skripte.iter().any(|s| matches!(s.kopf, Kopf::Taste(_) | Kopf::Klick))
+        self.p.skripte.iter().any(|s| matches!(s.kopf, Kopf::Taste(_) | Kopf::Klick | Kopf::Druck(_) | Kopf::Geste(_)))
     }
 
     pub fn halt(&mut self) {
         for f in &mut self.faeden { f.fertig = true; }
         for f in &mut self.figuren { f.blase = None; }
         self.frage = None;
+        self.g.ton = None;
+        self.g.schlange.fill(0);
     }
 
     // ── Eingaben ─────────────────────────────────────────────────────────────
 
+    /// Ein Ereignis des Geraets. Laeuft sein Skript noch, stellt es sich an.
+    fn ereignis(&mut self, kopf: Kopf) {
+        for i in 0..self.p.skripte.len() {
+            if self.p.skripte[i].kopf == kopf { self.g.schlange[i] = (self.g.schlange[i] + 1).min(SCHLANGE); }
+        }
+        self.schlange_abbauen();
+    }
+    fn schlange_abbauen(&mut self) {
+        for i in 0..self.g.schlange.len() {
+            if self.g.schlange[i] == 0 || self.faeden.iter().any(|f| f.skript == i && !f.fertig) { continue; }
+            self.g.schlange[i] -= 1;
+            let start = self.p.skripte[i].start;
+            self.wecke(|s| s.start == start, false);
+        }
+    }
+    pub fn geste(&mut self, t: &str) { self.ereignis(Kopf::Geste(t.into())); }
+    pub fn fuehle(&mut self, i: usize, z: f64) { if let Some(f) = self.g.fuehler.get_mut(i) { *f = z; } }
+
+    /// Ein Knopf loest wie am Geraet beim Loslassen aus.
+    fn knopf(&mut self, t: &str, unten: bool) {
+        let teile: &[&str] = if t == "ab" { &["a", "b"] } else { &[t] };
+        if unten {
+            for k in teile { if !self.gedrueckt(k) { self.unten.push((k.to_string(), self.bild)); } }
+            if self.gedrueckt("a") && self.gedrueckt("b") { self.g.beide = true; }
+            return;
+        }
+        if !teile.iter().any(|k| self.gedrueckt(k)) { return; }
+        self.unten.retain(|u| !teile.contains(&u.0.as_str()));
+        if self.g.beide && matches!(t, "a" | "b" | "ab") {
+            if !self.g.beide_los { self.g.beide_los = true; self.ereignis(Kopf::Druck("ab".into())); }
+            if !self.gedrueckt("a") && !self.gedrueckt("b") { (self.g.beide, self.g.beide_los) = (false, false); }
+        } else {
+            self.ereignis(Kopf::Druck(t.into()));
+        }
+    }
+
     pub fn taste(&mut self, t: &str, unten: bool) {
+        if self.p.geraet { return self.knopf(t, unten); }
         if !unten { self.unten.retain(|u| u.0 != t); return; }
         if self.unten.iter().any(|u| u.0 == t) { return; }
         self.unten.push((t.into(), self.bild));
@@ -473,6 +568,10 @@ impl Maschine {
                     Rechne::Minus => x - y,
                     Rechne::Mal => x * y,
                     Rechne::Durch => x / y,
+                    Rechne::Hoch => x.powf(y),
+                    Rechne::Rest => x % y,
+                    Rechne::Min => x.min(y),
+                    Rechne::Max => x.max(y),
                     Rechne::Mod => { let m = x % y; if m != 0.0 && (m < 0.0) != (y < 0.0) { m + y } else { m } }
                     _ => self.wuerfle(x, y),
                 })
@@ -530,6 +629,13 @@ impl Maschine {
             Aus::BeruehrtFigur(f) => Wahr(*f != i && self.figuren[i].sichtbar && self.figuren[*f].sichtbar
                 && self.umriss(i).trifft(&self.umriss(*f))),
             Aus::AbstandMaus => { let f = &self.figuren[i]; Zahl((f.x - self.maus.0).hypot(f.y - self.maus.1)) }
+            Aus::Fuehler(f) => Zahl(self.g.fuehler[*f]),
+            Aus::Gedrueckt(t) => Wahr(if t == "ab" { self.gedrueckt("a") && self.gedrueckt("b") } else { self.gedrueckt(t) }),
+            Aus::Led(x, y) => { let p = (z!(x), z!(y)); Wahr(Self::stelle(p).is_some_and(|s| self.g.led[s] > 0)) }
+            Aus::Rgb(x, y, w) => {
+                let k = [z!(x), z!(y), z!(w)].map(|k| k.clamp(0.0, 255.0).floor());
+                Zahl(k[0] * 65536.0 + k[1] * 256.0 + k[2])
+            }
             Aus::AbstandFigur(o) => { let (f, o) = (&self.figuren[i], &self.figuren[*o]); Zahl((f.x - o.x).hypot(f.y - o.y)) }
         }
     }
@@ -552,6 +658,7 @@ impl Maschine {
         // weiter aus, wie es die Tastatur auch taete.
         let gehalten: Vec<String> = self.unten.iter().filter(|u| self.bild - u.1 > 15).map(|u| u.0.clone()).collect();
         for t in gehalten { self.taste_wecken(&t); }
+        self.schlange_abbauen();
     }
 
     /// Ein Teilschritt. Hoechstens ein Block laeuft.
@@ -562,7 +669,7 @@ impl Maschine {
             if self.dran >= self.faeden.len() {
                 self.faeden.retain(|f| !f.fertig);
                 self.dran = 0;
-                let weiter = self.tat && !self.neu_malen && self.runde < RUNDEN && self.lebt();
+                let weiter = self.tat && !self.neu_malen && self.runde < RUNDEN && !self.faeden.is_empty();
                 if !weiter {
                     self.im_bild = false;
                     return if self.lebt() { Nach::Bild } else { Nach::Ruhe };
@@ -602,6 +709,17 @@ impl Maschine {
                 if p >= 1.0 { return Some(Nach::Wartet); }
                 true
             }
+            Warten::Matrix(t) | Warten::Klang(t) => bild < *t,
+            Warten::Laufschrift { spalten, ab, je } => {
+                // Der Text kommt von rechts herein und laeuft ganz hinaus.
+                let o = ((bild - ab) as f64 / je + 1e-6) as usize;
+                for x in 0..5 {
+                    let s = (o + x).checked_sub(4).and_then(|s| spalten.get(s)).copied().unwrap_or(0);
+                    for y in 0..5 { self.g.led[y * 5 + x] = if s >> y & 1 == 1 { 255 } else { 0 }; }
+                }
+                if o >= spalten.len() + 4 { return Some(Nach::Wartet); }
+                true
+            }
             Warten::Frage(nr) => self.frage.as_ref().is_some_and(|f| f.0 == *nr),
             Warten::Skripte(l) => self.faeden.iter().any(|f| !f.fertig && l.contains(&f.nr)),
         };
@@ -620,7 +738,7 @@ impl Maschine {
             if self.faeden.get(r).is_none_or(|f| f.fertig) || ab { self.dran += 1; }
             if op.zeile > 0 {
                 // Eine Bedingung, die noch nicht gilt, ist Warten und keine Tat.
-                if ab && matches!(op.tu, Tu::WarteBis(_)) && self.faeden[r].pc == pc { return Some(Nach::Wartet); }
+                if ab && self.faeden.get(r).is_some_and(|f| f.pc == pc) { return Some(Nach::Wartet); }
                 self.tat = true;
                 if i == 0 { self.schritt = op.zeile; self.bloecke += 1; return Some(Nach::Block); }
                 return Some(Nach::Fremd);
@@ -630,6 +748,16 @@ impl Maschine {
     }
 
     fn bilder(s: f64) -> u32 { (s.max(0.0) * BILDER - 1e-9).ceil().clamp(1.0, 1e9) as u32 }
+
+    fn stelle((x, y): (f64, f64)) -> Option<usize> {
+        let (x, y) = (x.trunc(), y.trunc());
+        ((0.0..5.0).contains(&x) && (0.0..5.0).contains(&y)).then(|| y as usize * 5 + x as usize)
+    }
+    /// Zeigt gerade ein anderes Skript etwas auf der Matrix?
+    fn matrix_belegt(&self, r: usize) -> bool {
+        self.faeden.iter().enumerate().any(|(k, f)| k != r && !f.fertig
+            && matches!(f.warten, Warten::Matrix(_) | Warten::Laufschrift { .. }))
+    }
 
     /// Einen Befehl ausfuehren. Wahr: Der Faden gibt fuer dieses Bild ab.
     fn tue(&mut self, op: &Op, i: usize, r: usize, pc: usize) -> bool {
@@ -716,6 +844,76 @@ impl Maschine {
                 self.neu_malen = true;
                 return true;
             }
+            Tu::Schrift(..) | Tu::Bild(..) if self.matrix_belegt(r) => { self.faeden[r].pc = pc; return true; }
+            Tu::Schrift(a, je, zahl) => {
+                let w = self.rechne(a, i, r);
+                let t = match w { Wert::Zahl(z) if *zahl || z.fract() != 0.0 => zahl_text((z * 100.0).round() / 100.0), w => w.text() };
+                let je = z!(je).max(1.0) / 1000.0;
+                let ab = self.bild;
+                let n = t.chars().count();
+                if n < 2 {
+                    let s = spalten(&t);
+                    for x in 0..25 { self.g.led[x] = if s.get(x % 5).is_some_and(|s| s >> (x / 5) & 1 == 1) { 255 } else { 0 }; }
+                    self.faeden[r].warten = Warten::Matrix(ab + Self::bilder(je * 5.0));
+                } else {
+                    self.g.led = [0; 25];
+                    self.faeden[r].warten = Warten::Laufschrift { spalten: spalten(&t), ab, je: je * BILDER };
+                }
+                return true;
+            }
+            Tu::Bild(m, d) => {
+                for x in 0..25 { self.g.led[x] = if m >> (24 - x) & 1 == 1 { 255 } else { 0 }; }
+                let d = z!(d) / 1000.0;
+                self.faeden[r].warten = Warten::Matrix(self.bild + Self::bilder(d));
+                return true;
+            }
+            Tu::LedLeer => self.g.led = [0; 25],
+            Tu::LedSetze(x, y, wie) => {
+                let p = (z!(x), z!(y));
+                let h = match wie { Schalte::Hell(h) => z!(h).clamp(0.0, 255.0) as u8, _ => 255 };
+                if let Some(s) = Self::stelle(p) {
+                    let l = &mut self.g.led[s];
+                    *l = match wie { Schalte::Aus => 0, Schalte::Um if *l > 0 => 0, _ => h };
+                }
+            }
+            Tu::LedHell(a) => self.g.hell = z!(a).clamp(0.0, 255.0) as u8,
+            Tu::Balken(a, b) => {
+                let (w, hoch) = (z!(a).abs(), z!(b));
+                let v = if hoch > 0.0 { (w * 15.0 / hoch).floor() } else { 0.0 };
+                // Von unten nach oben, in jeder Zeile von der Mitte nach aussen.
+                for k in 0..15 {
+                    let (y, x) = (4 - k / 3, k % 3);
+                    let an = if k as f64 <= v { 255 } else { 0 };
+                    self.g.led[y * 5 + 2 - x] = an;
+                    self.g.led[y * 5 + 2 + x] = an;
+                }
+            }
+            Tu::Leuchte(f, h) => {
+                let c: Vec<[u8; 3]> = f.iter().map(|a| farbe(&self.rechne(a, i, r))).collect();
+                for k in 0..3 { self.g.rgb[k] = c[k.min(c.len() - 1)]; }
+                self.g.rgb_hell = z!(h).clamp(0.0, 100.0);
+            }
+            Tu::Ton(a) => { let h = z!(a); self.g.ton = (h > 0.0).then(|| (vec![(h, 1)], self.bild, true)); }
+            Tu::TonAus => self.g.ton = None,
+            Tu::Melodie(t, bpm, wie) => {
+                let d = Self::bilder(60.0 / z!(bpm).clamp(4.0, 1000.0));
+                self.g.ton = (!t.is_empty()).then(|| (t.iter().map(|h| (*h, d)).collect(), self.bild, *wie == Spiele::Immer));
+                if *wie == Spiele::BisZumEnde { self.faeden[r].warten = Warten::Klang(self.bild + d * t.len() as u32); return true; }
+            }
+            Tu::Taktbeginn => { let b = self.bild as f64; self.faeden[r].zaehler.push(b); }
+            Tu::Taktende(a) => {
+                let ab = self.faeden[r].zaehler.pop().unwrap_or(0.0) as u32;
+                let d = z!(a);
+                // Ein Bild kostet der Ruecksprung.
+                self.faeden[r].warten = Warten::Bis(ab + Self::bilder(d) - 1);
+                return true;
+            }
+            Tu::Fuer(v, g, ende) => {
+                let (z, g) = (self.werte[*v].zahl(), z!(g).floor());
+                if z > g { self.faeden[r].pc = *ende; }
+                self.runde_zaehlen(r, pc, op.zeile, z <= g, (g + 1.0).clamp(0.0, 1e9) as u32);
+            }
+            Tu::ZurueckBild(kopf) => { self.faeden[r].pc = *kopf; self.neu_malen = true; return true; }
             Tu::UhrNull => self.uhr_ab = self.bild,
             Tu::StiftLoeschen => { self.spur.clear(); self.epoche += 1; self.neu_malen = true; }
             Tu::Abdruck => {
@@ -820,7 +1018,7 @@ impl Maschine {
     }
     /// Gleitet die gezeigte Figur gerade?
     pub fn gleitet(&self) -> bool {
-        self.faeden.iter().any(|f| f.figur == 0 && !f.fertig && matches!(f.warten, Warten::Gleiten { .. }))
+        self.faeden.iter().any(|f| f.figur == 0 && !f.fertig && matches!(f.warten, Warten::Gleiten { .. } | Warten::Laufschrift { .. } | Warten::Klang(_)))
     }
 
     // ── Zustand fuer die Buehne ──────────────────────────────────────────────
@@ -852,6 +1050,18 @@ impl Maschine {
             }
             o.push('}');
         });
+        if self.p.geraet {
+            let g = &self.g;
+            o.push_str(",\"geraet\":{\"led\":");
+            schreib_liste(&mut o, &g.led, |o, l| o.push_str(&l.to_string()));
+            o.push_str(&format!(",\"hell\":{},\"rgb\":", g.hell));
+            schreib_liste(&mut o, &g.rgb, |o, f| o.push_str(&format!("\"#{:02x}{:02x}{:02x}\"", f[0], f[1], f[2])));
+            o.push_str(",\"rgbhell\":"); schreib_zahl(&mut o, g.rgb_hell);
+            o.push_str(",\"ton\":"); schreib_zahl(&mut o, self.hertz());
+            o.push_str(",\"fuehler\":"); schreib_liste(&mut o, &g.fuehler, |o, z| schreib_zahl(o, *z));
+            o.push_str(",\"unten\":"); schreib_liste(&mut o, &self.unten, |o, u| schreib_text(o, &u.0));
+            o.push('}');
+        }
         o.push_str(",\"variablen\":");
         let nr: Vec<usize> = (0..self.werte.len()).collect();
         schreib_liste(&mut o, &nr, |o, &i| {
