@@ -1,0 +1,68 @@
+# blockstage: Entwicklung
+
+## Bauen und prüfen
+
+`typst` ab 0.15 und das lokale typstage 0.6.0 genügen. Installiert wird nichts, der Paketpfad liegt in `build/`.
+
+```bash
+bash scripts/beispiele.sh    # je Deck in examples/ .html, .pdf und -handout.pdf in build/
+bash scripts/pruefen.sh      # alle Prüfungen, braucht Node ab 21 und Chrome
+node scripts/readme.js       # übersetzt jedes Beispiel der README und erneuert die Bilder in docs/
+bash scripts/build.sh        # nur nach Änderungen in rust/, braucht rustup
+```
+
+Liegt typstage woanders, nennt `TYPSTAGE=/pfad/zu/0.6.0` den Ort.
+
+## Wie es gebaut ist
+
+Blockst liest den Text und gibt einen Baum heraus. Eine kleine Maschine in Rust (WASM, rund 300 KB) führt ihn
+aus: Typst ruft sie für das Standbild auf, der Browser für den Lauf. Papier und Folie können darum nicht
+verschieden rechnen. Schleifen geben je Durchlauf ein Bild ab, 30 je Sekunde, wie in Scratch.
+
+Die Umrisse zum Hervorheben stammen aus dem SVG von Blockst. Passt ihre Zahl nicht zum Baum, wird nichts
+hervorgehoben.
+
+### Warum keine vorhandene Lösung
+
+Stand Dezember 2026:
+
+| Lösung | Lizenz | Warum nicht |
+|---|---|---|
+| scratch-vm, scratch-editor | AGPL-3.0 | verträgt sich nicht mit MIT; Paket mit rund 25 bis 56 MB; erwartet .sb3 |
+| TurboWarp/scratch-vm | MPL-2.0 | Lizenz ginge; für .sb3-Projekte samt Renderer gebaut, nicht für Text |
+| leopard mit sb-edit | MIT | führt JavaScript-Klassen aus, die erst aus .sb3 übersetzt werden müssen |
+| Scratch als WASM | | in einer kurzen Suche nichts Brauchbares gefunden |
+
+Keine davon könnte beim Übersetzen in Typst das Standbild rechnen. Übernommen wurde kein fremder Code, bei
+Calliope und micro:bit nur Schrift und Symbole der LED-Matrix (siehe Lizenz).
+
+`model` aus typstage taugt nicht als Bühne: Es bewegt feste Formen auf vorberechneten Wegen und kennt weder
+Eingaben noch Knöpfe. `embed` mit einem eigenen Rahmen kann beides.
+
+## Was den beiden Paketen fehlt
+
+**blockst**
+1. Das SVG samt einer Kennung je Block herausgeben (etwa `data-line`). Heute wird es über eine `show`-Regel für
+   Bilder abgefangen und seine Gestalt gedeutet. Das ist die brüchigste Stelle.
+2. Zeilennummern des Quelltexts im Baum, damit Meldungen die Zeile nennen können.
+3. Aufrufe eigener Blöcke ohne `call` erkennen, wenn die Definition im Text steht.
+4. Eine Definition als eigenes Skript setzen, auch wenn sie nicht vorn steht.
+5. Parameter im Rumpf rosa statt orange setzen.
+6. Blockly und jwinf: »wiederhole solange <…>« ohne Auswahlfeld und »sonst falls« erkennen; »setze Farbe RGB (…)«;
+   Aufgabenblöcke wie »hebe Murmel auf« farbig statt grau setzen.
+7. Open Roberta: Nummern für die Blöcke im Baum wie bei den anderen Sprachen; dieselbe Alternativbeschreibung im Bild.
+8. MakeCode: »ansonsten wenn«, »spiele Ton … für … Schlag« und »runde« erkennen; Ereignisblöcke mit Abstand setzen.
+
+**typstage**
+1. Ein Rückweg vom Saal zum Pult für `bridge`-Rahmen.
+2. Ein öffentlicher Name für „nur in Übersicht und Druck zeigen“. Heute wird `ts-model-still` mitbenutzt.
+3. `bridge-job` sollte als Schritt zählen. Heute steht daneben ein unsichtbares `anim`.
+4. Typst-Inhalt in einen Rahmen geben, damit Figuren auch in Typst gezeichnet werden können.
+5. Das Farbschema der Rahmen am dunklen Pult festlegen. Sonst werden durchsichtige Rahmen dort weiß.
+6. Eigene Knöpfe am Pult. Ein Rahmen meldet sie an (`{typstage: 1, knoepfe: [{id, titel, bild, an}]}`), das Pult
+   zeigt sie in seiner Leiste, solange die Folie da ist, und schickt den Druck zurück (`{typstage: 1, knopf: id}`).
+   Dann braucht es weder Zeigermodus noch kleine Knöpfe in der Vorschau, und der Stift bleibt in der Hand.
+7. Ein eingebettetes Dokument in der Mediensteuerung. Heute steht dafür ein leerer `video` neben der Bühne, dem sie
+   ihren Lauf leiht (`leiheFilm` in `assets/buehne-boot.js`). Sauberer wäre eine Anmeldung über die Brücke mit
+   eigener Sprungweite, damit statt »10 s« ein Block dasteht.
+8. Eine Datei, die mehrere Rahmen gemeinsam nutzen, damit die Maschine nur einmal im Deck liegt.
