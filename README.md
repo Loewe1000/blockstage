@@ -10,7 +10,7 @@ at the end of the run.
 ![Animation: a Scratch program draws a square. The block that is running is outlined, and a beetle leaves a line on the stage](docs/square.gif)
 
 ````typ
-#import "@preview/typstage:0.6.0": *
+#import "@preview/typstage:0.7.0": *
 #import "@preview/blockstage:0.1.0": *
 #show: presentation.with(title: [Loops])
 
@@ -63,7 +63,7 @@ Each has two companions that need no slide. `scratch-still(..)` is the stage as 
 ## Scratch
 
 ````typ
-#import "@preview/typstage:0.6.0": *
+#import "@preview/typstage:0.7.0": *
 #import "@preview/blockstage:0.1.0": *
 #show: presentation
 
@@ -121,7 +121,7 @@ All stages share the arguments from `variables` on, except `position`, which onl
 ## Calliope mini and micro:bit
 
 ````typ
-#import "@preview/typstage:0.6.0": *
+#import "@preview/typstage:0.7.0": *
 #import "@preview/blockstage:0.1.0": *
 #show: presentation
 
@@ -148,7 +148,7 @@ appears as a button or slider below the device, and the device moves when it is 
 ## Open Roberta
 
 ````typ
-#import "@preview/typstage:0.6.0": *
+#import "@preview/typstage:0.7.0": *
 #import "@preview/blockstage:0.1.0": *
 #show: presentation
 
@@ -173,7 +173,7 @@ for an event, so a short click lasts for two blocks at slow and medium speed.
 ## Robot and turtle
 
 ````typ
-#import "@preview/typstage:0.6.0": *
+#import "@preview/typstage:0.7.0": *
 #import "@preview/blockstage:0.1.0": *
 #show: presentation
 

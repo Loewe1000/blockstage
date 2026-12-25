@@ -2,7 +2,7 @@
 //
 //   bash scripts/beispiele.sh        baut HTML, PDF und Handout nach build/
 //
-#import "@preview/typstage:0.6.0": *
+#import "@preview/typstage:0.7.0": *
 #import "@preview/blockstage:0.1.0": actor, scratch-stage
 
 #set text(lang: "de", hyphenate: false)
@@ -14,7 +14,7 @@
   handout: if "handout" in sys.inputs { int(sys.inputs.handout) } else { false },
 )
 
-#let buehne = scratch-stage.with(language: "de", figure: "beetle", height: 318pt)
+#let buehne = scratch-stage.with(language: "de", figure: "beetle", height: 304pt)
 #let frage(body) = block(below: 14pt, text(20pt, body))
 
 == Ein Quadrat zeichnen

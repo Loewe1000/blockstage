@@ -1,5 +1,5 @@
 // Dasselbe Programm zweimal: in einem Zug und Block fuer Block.
-#import "@preview/typstage:0.6.0": *
+#import "@preview/typstage:0.7.0": *
 #import "@preview/blockstage:0.1.0": scratch-stage
 
 #set text(lang: "de", hyphenate: false)
@@ -22,7 +22,7 @@ wiederhole (4) mal
   warte (0.4) Sekunden
 ende
 ```
-#let buehne = scratch-stage.with(quadrat, language: "de", figure: "beetle", height: 318pt, x: -60, y: 60)
+#let buehne = scratch-stage.with(quadrat, language: "de", figure: "beetle", height: 304pt, x: -60, y: 60)
 // Flagge, lösche, Dicke, Stift, viermal (wiederhole, gehe, drehe, warte), wiederhole
 #let klicks = 4 + 4 * 4 + 1
 

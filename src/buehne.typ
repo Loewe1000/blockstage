@@ -1,7 +1,7 @@
 // Bloecke links, Buehne rechts, und darueber ein durchsichtiger Rahmen, der
 // beides lebendig macht.
 
-#import "@preview/typstage:0.6.0": anim, bridge-job, embed, video
+#import "@preview/typstage:0.7.0": anim, bridge-job, embed
 #import "@preview/blockst:0.4.1": blockly, makecode, nepo, scratch
 #import "figuren.typ": actor
 #import "programm.typ": base64, druecke, ERGEBNIS, ergebnissatz, fuehler-von, FUEHLER, geraet-nutzlast, hauptfigur, jwinf-nutzlast, nutzlast, pruefen, quelltext, rechne-bild
@@ -357,8 +357,6 @@
 #let js(w) = json.encode(w, pretty: false).replace("</", "<\\/").replace("<!--", "<\\!--")
 #let mime = (svg: "image/svg+xml", png: "image/png", jpg: "image/jpeg", gif: "image/gif", webp: "image/webp")
 
-/// Zehn Millisekunden Stille, damit der leere Film nicht als fehlend gemeldet wird.
-#let STILLE = ";base64,UklGRnQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YVAAAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA=="
 #let SCHRITTE = ("start", "stop", "pause", "resume", "step")
 
 /// The stage as a plain picture, for a worksheet or a slide that needs no run.
@@ -453,10 +451,6 @@
           // Die Kiste gibt den Platz vor, denn typstage kuerzt auf die Spalte.
           block(width: platz.width + 2 * UEBER, height: h + 2 * UEBER,
             embed(html: dok, bridge: name, width: 100%, height: h + 2 * UEBER, fallback: [])))
-        // typstages Mediensteuerung bedient, was im Dokument ein Film ist. Diesem
-        // unsichtbaren leiht die Buehne ihren Lauf, siehe buehne-boot.js.
-        place(top + left, video("data:audio/wav;blockstage=" + name + STILLE, width: 1pt, height: 1pt, autoplay: false,
-          enter: "none", poster: []))
       })
     }
     set par(leading: 0pt, spacing: 0pt, first-line-indent: 0pt)

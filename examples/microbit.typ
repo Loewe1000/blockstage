@@ -2,7 +2,7 @@
 //
 //   bash scripts/beispiele.sh        baut HTML, PDF und Handout nach build/
 //
-#import "@preview/typstage:0.6.0": *
+#import "@preview/typstage:0.7.0": *
 #import "@preview/blockstage:0.1.0": microbit-stage
 
 #set text(lang: "de", hyphenate: false)
@@ -14,7 +14,7 @@
 )
 
 #let frage(body) = block(below: 14pt, text(20pt, body))
-#let microbit = microbit-stage.with(language: "de", height: 318pt)
+#let microbit = microbit-stage.with(language: "de", height: 304pt)
 
 == Ein Zähler
 #frage[Was tun die beiden Knöpfe, was tut das Logo?]

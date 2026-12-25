@@ -318,8 +318,77 @@ async function medien(h, pult) {
     const f = await h.fehler(p); pruefe("keine Skriptfehler am Pult", f.length === 0, f);
   }
 }
+// Wer führt den Lauf? Folie 7 läuft endlos und mit Zufall, da fällt ein zweiter Lauf auf.
+const LAUF = `${RAHMEN}[0].contentWindow.buehne.lauf`;
+async function pultAuf(h) {
+  await h.c.taste("n"); const p = await h.c.zweites(); await p.ev(FEHLER);
+  await h.bis(`${RAHMEN}.length > 0`, 15000, p); return p;
+}
+const klick = async (p, k) => { const [x, y] = await p.ev(`(() => { const b = [...document.querySelectorAll("button")].find(b => b.offsetWidth && b.title.endsWith("(${k})")).getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; })()`);
+  for (const type of ["mousePressed", "mouseReleased"]) await p.ruf("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 }); await schlaf(700); };
+async function fuehrung(h) {
+  await h.auf(7, 1);
+  await h.c.taste("k"); await h.bis(LAUF + `.z === "lauf"`, 3000);
+  const r = (await h.lies()).r, p = await pultAuf(h); await schlaf(2000);
+  const beide = async () => [await h.lies(), await h.lies(0, p)];
+  const gleich = (a, b) => a.r === b.r && a.z === b.z && (a.z === "lauf" || a.n === b.n);
+  let [a, b] = await beide();
+  pruefe("Pult kommt dazu: der Saal läuft weiter", a.r === r && a.z === "lauf" && b.z === "bereit", [r, a.r, a.z, b.z]);
+  await klick(p, "k"); [a, b] = await beide();
+  pruefe("Knopf am Pult hält den Saal an", a.r === r && a.z === "pause" && b.z === "bereit", [a.z, b.z]);
+  await klick(p, "l"); const v = a.bloecke; [a, b] = await beide();
+  pruefe("und führt ihn einen Block weiter", a.r === r && a.bloecke === v + 1 && b.z === "bereit", [v, a.bloecke, b.z]);
+  // Eine Hand an der Bühne des Pults übernimmt.
+  await p.taste("m"); await schlaf(300); await h.knopf("haupt", p); await schlaf(900); [a, b] = await beide();
+  pruefe("Hand am Pult übernimmt", a.r !== r && gleich(a, b) && a.folgt && a.z === "lauf", [r, a.r, b.r, a.z, b.z]);
+  await h.c.taste("k"); await schlaf(700); [a, b] = await beide();
+  pruefe("k im Saal hält dann das Pult an", b.z === "pause" && gleich(a, b), [a.z, b.z, a.n, b.n]);
+  await h.c.taste("k"); await schlaf(700); await h.c.taste("b"); await schlaf(700); b = await h.lies(0, p);
+  // Im Schwarz ist der Rahmen des Saals nicht sichtbar, darum über alle.
+  const laufend = await h.c.ev(`[...document.querySelectorAll("iframe")].filter(f => f.contentWindow.buehne && f.contentWindow.buehne.lauf.z === "lauf").length`);
+  pruefe("Schwarz hält beide an", laufend === 0 && b && b.z === "pause", [laufend, b && b.z]);
+  await h.c.taste("b"); await schlaf(700); [a, b] = await beide();
+  pruefe("hell laufen beide weiter", a.z === "lauf" && gleich(a, b), [a.z, b.z]);
+  // Klickt jemand im Saal, rechnet der allein; das ruhende Pult holt ihn nicht zurück, der nächste Befehl schon.
+  await h.knopf("neu", p); await schlaf(500);
+  await h.knopf("haupt"); const eigen = (await h.lies()).r; await schlaf(2000); [a, b] = await beide();
+  pruefe("Wiederholter Stand des Pults nimmt dem Saal nichts weg", a.r === eigen && a.z === "lauf" && b.z === "bereit", [eigen, a.r, a.z, b.z]);
+  await h.knopf("haupt"); await klick(p, "l"); [a, b] = await beide();
+  pruefe("der nächste Befehl bringt beide zusammen", gleich(a, b) && b.bloecke === 1, [a.r, b.r, a.z, b.z]);
+  await p.taste("k"); await schlaf(500);
+  await p.ev("setTimeout(() => window.close(), 50), 1"); await schlaf(1800);
+  const vorher = await h.lies(); await h.c.taste("k"); await schlaf(500);
+  pruefe("Pult zu: k hält den Saal an", vorher.z === "lauf" && (await h.lies()).z === "pause" && (await h.lies()).r === vorher.r, [vorher.z, (await h.lies()).z]);
+}
+// Kommt das Pult dazu, während ein Auftrag der Folie läuft, startet es ihn nicht neu.
+async function dazu(h) {
+  await h.auf(7, 1); await h.c.taste("ArrowRight");
+  await h.bis(LAUF + `.z === "lauf"`, 3000); await schlaf(2200);
+  const r = (await h.lies()).r, p = await pultAuf(h); await schlaf(2500);
+  const a = await h.lies(), b = await h.lies(0, p);
+  pruefe("Pult kommt in einen Folienstart: der Saal läuft weiter", a.r === r && a.z === "lauf", [r, a.r, b.r, a.z, b.z, a.bild, b.bild]);
+  await klick(p, "k");
+  pruefe("und lässt sich vom Pult anhalten", (await h.lies()).z === "pause", (await h.lies()).z);
+}
+async function leiste(h) {
+  await h.auf(6, 1); const p = await pultAuf(h); await schlaf(1500);
+  const titel = await p.ev(`[...document.querySelectorAll("button")].filter(b => /\\([jl]\\)$/.test(b.title)).map(b => b.title).join("|")`);
+  pruefe("am Knopf steht ein Block", (titel.match(/ein Block/g) || []).length === 2, titel);
+  await p.ev("typstage.pult.blatt('medien')"); await schlaf(400);
+  const REGLER = `document.querySelector(".ts-sp-medium input")`;
+  pruefe("eine Zeile, vor dem ersten Ende ohne Leiste", await p.ev(`document.querySelectorAll(".ts-sp-medium").length === 1 && ${REGLER}.hidden`), "Leiste da");
+  for (let i = 0; i < 6; i++) { await p.taste("l"); await schlaf(300); }
+  await schlaf(600);
+  const n = (await h.lies()).bloecke;
+  pruefe("danach mit Leiste", await p.ev(`!${REGLER}.hidden && +${REGLER}.max === ${n}`), n);
+  for (const z of [1, 3]) {
+    await p.ev(`(s => { s.value = ${z}; s.dispatchEvent(new Event("input", { bubbles: true })); s.dispatchEvent(new Event("change", { bubbles: true })); })(${REGLER})`); await schlaf(900);
+    const a = await h.lies(), b = await h.lies(0, p);
+    pruefe("Leiste setzt Block " + z, a.bloecke === z && b.bloecke === z && a.n === b.n, [a.bloecke, b.bloecke]);
+  }
+}
 const medienpult = h => medien(h, true), mediensaal = h => medien(h, false);
-const alle = { geraete, mediensaal, medienpult, tasten, endlos, frage, einzeln, gleiten, pult, calliope, calliopepult, welten };
+const alle = { fuehrung, dazu, leiste, geraete, mediensaal, medienpult, tasten, endlos, frage, einzeln, gleiten, pult, calliope, calliopepult, welten };
 const nur = process.argv.slice(3);
 Promise.all(Object.keys(alle).filter(k => !nur.length || nur.includes(k)).map(k =>
   mit(alle[k]).catch(e => { schlecht++; console.log("FEHLER " + k + ": " + e.stack.split("\n").slice(0, 3).join(" | ")); })))

@@ -1,5 +1,5 @@
 // Deck fuer tests/chrome.js: je Folie ein Verhalten der Buehne.
-#import "@preview/typstage:0.6.0": *
+#import "@preview/typstage:0.7.0": *
 #import "@preview/blockstage:0.1.0": *
 #set text(lang: "de")
 #show: presentation.with(title: [Pruefdeck])

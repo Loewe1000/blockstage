@@ -2,7 +2,7 @@
 //
 //   bash scripts/beispiele.sh        baut HTML, PDF und Handout nach build/
 //
-#import "@preview/typstage:0.6.0": *
+#import "@preview/typstage:0.7.0": *
 #import "@preview/blockstage:0.1.0": roberta-stage
 
 #set text(lang: "de", hyphenate: false)
@@ -14,7 +14,7 @@
 )
 
 #let frage(body) = block(below: 14pt, text(20pt, body))
-#let roberta = roberta-stage.with(height: 318pt)
+#let roberta = roberta-stage.with(height: 304pt)
 
 == Ein Herz, das schlägt
 #frage[Was zeigt die LED-Matrix? Beschreibt den Ablauf Schritt für Schritt.]

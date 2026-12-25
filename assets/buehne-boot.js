@@ -390,9 +390,11 @@ function hole() {
 
 // ── Der Lauf ──────────────────────────────────────────────────────────────
 // Z ist, was man wissen muss, um denselben Lauf nachzurechnen: Kennung,
-// Startwert, Protokoll, dazu Zustand und Tempo.
-var Z = { r: "", s: 1, z: "bereit", t: DATEN.tempo }, buch = [], gelesen = 0;
-var folgt = false, zielN = 0, letzte = 0, abgelehnt = "", endeUm = -1e9, vorher = 0, rest = 0;
+// Startwert, Protokoll, dazu Zustand und Tempo; `b` zaehlt die Befehle der
+// Mediensteuerung, und `e` heisst, dass die Folie den Lauf beim ersten Betreten
+// selbst gestartet hat.
+var Z = { r: "", s: 1, z: "bereit", t: DATEN.tempo, b: 0, e: 0 }, buch = [], gelesen = 0;
+var seit = 0, folgt = false, zielN = 0, letzte = 0, abgelehnt = "", endeUm = -1e9, vorher = 0, rest = 0;
 
 function lebt() { return W.b_lebt() !== 0; }
 function zufall() { return Math.floor(Math.random() * 4294967295); }
@@ -409,6 +411,7 @@ function kennung() { return zufall().toString(36); }
 // Wie `bereit`, aber von Hand: Das Pult nimmt den Saal dabei mit.
 function anfang() { bereit(); haelt = {}; Z.r = kennung(); }
 function starte(pause) {
+  seit = performance.now(); Z.e = 0;
   Z.r = kennung(); Z.s = DATEN.saat == null ? zufall() : DATEN.saat;
   Z.z = pause ? "pause" : "lauf"; buch = []; gelesen = 0; pfad = []; folgt = false;
   nachlauf = false;
@@ -482,8 +485,9 @@ function wende(e) {
 function notiere(e) { e.unshift(W.b_n()); buch.push(e); gelesen = buch.length; wende(e); }
 
 // Hier greift jemand selbst ein. Was das Pult zu diesem Lauf noch schickt,
-// gilt in diesem Fenster nicht mehr; ein neuer Lauf dort holt es zurueck.
-function nimm() { if (folgt) { folgt = false; abgelehnt = Z.r; buch = buch.slice(0, gelesen); } }
+// gilt in diesem Fenster nicht mehr; ein neuer Lauf dort holt es zurueck, auch
+// ein Befehl der Mediensteuerung.
+function nimm() { Z.e = 0; if (folgt) { folgt = false; abgelehnt = Z.r + "/" + Z.b; buch = buch.slice(0, gelesen); } }
 
 // ── Zwei Fenster ──────────────────────────────────────────────────────────
 // typstage traegt den Stand vom Pult in den Saal und nicht zurueck; im Saal
@@ -491,21 +495,30 @@ function nimm() { if (folgt) { folgt = false; abgelehnt = Z.r; buch = buch.slice
 var gemeldet = "", zaehler = 0;
 function melden() {
   if (folgt || !Z.r) return;
-  var n = W.b_n(), marke = [Z.r, Z.z, Z.t, n, buch.length].join();
+  var n = W.b_n(), marke = [Z.r, Z.z, Z.t, n, Z.b, buch.length].join();
   if (marke === gemeldet) return;
   gemeldet = marke;
   var ab = zaehler++ % 30 && Z.z === "lauf" ? Math.max(0, buch.length - 40) : 0;
   parent.postMessage({ typstage: 1, spiegel: DATEN.name,
-    stand: { r: Z.r, s: Z.s, z: Z.z, t: Z.t, n: n, ab: ab, buch: buch.slice(ab) } }, "*");
+    stand: { r: Z.r, s: Z.s, z: Z.z, t: Z.t, n: n, b: Z.b, e: Z.e, ab: ab, buch: buch.slice(ab) } }, "*");
 }
+// Das Pult wiederholt seinen Stand, auch wenn es ruht. Rechnet der Saal gerade
+// selbst, gilt ihm nur ein neuer Stand als Uebernahme, nicht die Wiederholung.
+var gesehen = "";
 function folge(m) {
-  if (m) pultUm = performance.now();
-  if (!m || !m.r || m.r === abgelehnt) return;
+  if (!m || !m.r) return;
+  var marke = [m.r, m.z, m.t, m.n, m.b, m.ab + m.buch.length].join(), alt = marke === gesehen;
+  gesehen = marke;
+  if (!folgt && alt || m.r + "/" + m.b === abgelehnt) return;
+  // Ein Pult, das mitten im Lauf aufgeht, startet das Programm der Folie noch
+  // einmal. Das soll dem Saal seinen Lauf nicht nehmen.
+  if (m.e && !folgt && Z.z === "lauf" && performance.now() - seit > 2000) return;
+  Z.b = m.b;
   letzte = performance.now();
   if (m.z === "bereit") { bereit(); Z.r = m.r; Z.t = m.t; folgt = true; zielN = 0; return; }
   if (m.r !== Z.r) { pfad = []; Z.r = m.r; Z.s = m.s; buch = []; gelesen = 0; W.b_flagge(m.s); loslassen(); }
   else if (m.n < W.b_n()) { W.b_flagge(Z.s); gelesen = 0; }
-  if (m.ab > buch.length) return;   // eine Luecke; das ganze Protokoll kommt gleich
+  if (m.ab > buch.length) { gesehen = ""; return; }   // eine Luecke; das ganze Protokoll kommt gleich
   buch = buch.slice(0, m.ab).concat(m.buch);
   folgt = true; Z.z = m.z; Z.t = m.t; zielN = m.n;
 }
@@ -751,81 +764,42 @@ function takt(jetzt) {
   var marke = [zu, W.b_n(), Z.z, Z.t, Z.r, folgt, buch.length, document.hasFocus()].join();
   if (marke !== altMarke || malen) { altMarke = marke; malen = false; hole(); male(); }
   if (G) zeigeTon(performance.now());
-  // Auch ein ruhendes Pult sagt, dass es da ist. typstage stellt nur die letzte
-  // Nachricht zu; darum ist das der ganze Stand, sobald es einen gibt.
-  if (PULT && jetzt - herz > 800) {
-    herz = jetzt; gemeldet = "";
-    if (!Z.r) parent.postMessage({ typstage: 1, spiegel: DATEN.name, stand: { da: 1 } }, "*");
-  }
-  melden();
+  // Ein Stand kann verlorengehen, wenn der Saal neu laedt. Darum immer wieder.
+  if (PULT && jetzt - herz > 800) { herz = jetzt; gemeldet = ""; }
+  sage(); melden();
 }
 
 // ── Die Mediensteuerung von typstage ──────────────────────────────────────
-// typstage bedient Filme: Taste k und der Knopf am Pult spielen und halten an,
-// j und l springen zehn Sekunden. Neben der Buehne steht dafuer ein leerer
-// Film, der ihren Lauf als seinen ausgibt. Zehn Sekunden sind ein Block.
-//
-// typstage fuehrt Befehle im Saal aus und meldet dem Pult nur den Stand. Hier
-// fuehrt aber das Pult. Lebt eines, tut der Saal darum nichts selbst, sondern
-// legt den Befehl in die Tausendstel seiner Zeit; das Pult liest ihn dort und
-// fuehrt ihn einmal aus. Ungerade Tausendstel kennzeichnen eine solche Zeit.
-var film = null, pultUm = -1e9, nr = 0, art = 0, ziel = null, zielUm = 0, gelesenNr = null, vomSaal = false, stehtBei = 0, herz = 0;
-function mitPult() { return !PULT && performance.now() - pultUm < 2500; }
+// Die Buehne meldet sich als Medium an, ein Schritt ist ein Block. typstage
+// schickt jeden Befehl an genau ein Fenster: ans Pult, sobald sich dort etwas
+// tut, sonst in den Saal. Der Stand geht vor dem Spiegel hinaus (`sage` vor
+// `melden`), damit typstage weiss, wer fuehrt, ehe der Saal folgt.
+var gesagt = "", stehtBei = 0, herz = 0, schluss = { r: "", n: 0 };
 // Bei vollem Tempo rasen die Bloecke; dann steht die Anzeige, bis jemand anhaelt.
 function bei() { if (Z.z !== "lauf" || DAUER[Z.t]) stehtBei = S ? S.bloecke : 0; return stehtBei; }
-function befiehl(a, z) {
-  if (PULT || !mitPult()) { fuehreAus(a, z); return; }
-  nr = nr % 38 + 1; art = a;
-  ziel = a === 4 ? z : null; zielUm = performance.now();
+function sage() {
+  var n = bei();
+  // Wie lang ein Programm ist, weiss man erst, wenn es einmal zu Ende war.
+  if (Z.z === "ende") schluss = { r: Z.r, n: n };
+  var ende = Z.r && Z.r === schluss.r && n <= schluss.n ? schluss.n : null;
+  var marke = [Z.z === "lauf", n, ende].join();
+  if (marke === gesagt) return;
+  gesagt = marke;
+  parent.postMessage({ typstage: 1, medium: { titel: wort("Programm", "Program"), laeuft: Z.z === "lauf",
+    stelle: n, ende: ende, schritt: wort("ein Block", "one block") } }, "*");
 }
-function fuehreAus(a, z) {
-  if (a === 0) { if (Z.z !== "lauf") { nimm(); weiter(); } }
-  else if (a === 1) { if (Z.z === "lauf") { nimm(); Z.z = "pause"; } }
-  else if (a === 2) { nimm(); zurueck(); }
-  else if (a === 3) { if (Z.z !== "ende") { nimm(); einzeln(); } }
-  else {
-    var um = z - bei();
-    nimm();
+function befiehl(was, wert) {
+  hole(); nimm(); Z.b++;
+  if (was === "play") { if (Z.z !== "lauf") weiter(); }
+  else if (was === "pause") { if (Z.z === "lauf") Z.z = "pause"; }
+  else if (was === "zurueck") zurueck();
+  else if (was === "vor") { if (Z.z !== "ende") einzeln(); }
+  else if (was === "stelle") {
+    var um = wert - bei();
     if (um < 0) { while (++um < 0 && pfad.length > 1) pfad.pop(); zurueck(); }
     for (; um > 0 && Z.z !== "ende"; um--) einzeln();
   }
-}
-function filmZeit() {
-  if (PULT) return bei() * 10 + 5;   // Nie die Zeit des Saals, damit jeder Stand gelesen wird.
-  if (ziel !== null && performance.now() - zielUm > 700) ziel = null;
-  return (ziel === null ? bei() : ziel) * 10 + (2 * (nr * 5 + art) + 1) / 1000;
-}
-function stelleFilm(t) {
-  var tausend = Math.round(t * 1000), bote = tausend % 2 !== 0;
-  if (PULT && bote) {
-    var c = (tausend % 10000 - 1) / 2, n = Math.floor(c / 5);
-    if (gelesenNr !== null && n !== gelesenNr) fuehreAus(c % 5, Math.floor(t / 10));
-    gelesenNr = n;
-    // Gleich danach gleicht typstage auch Lauf und Halt an. Hier fuehrt das Pult.
-    vomSaal = true; setTimeout(function () { vomSaal = false; });
-    return;
-  }
-  var um = (t - filmZeit()) / 10;
-  if (PULT) { if (Math.abs(Math.abs(um) - 1) < .001) befiehl(um > 0 ? 3 : 2); }
-  else if (bote) befiehl(um > -.5 ? 3 : 2);
-  else { var z = Math.round(t / 10); if (z !== bei()) befiehl(4, Math.max(0, z)); }
-}
-function leiheFilm() {
-  try {
-    var folie = frameElement.closest("section") || parent.document;
-    film = [].filter.call(folie.querySelectorAll("video"), function (v) { return (v.getAttribute("src") || "").indexOf("data:audio/wav;blockstage=" + DATEN.name + ";") === 0; })[0];
-    if (!film) return;
-    film.setAttribute("aria-label", wort("Programm", "Program"));
-    Object.defineProperties(film, {
-      paused: { get: function () { return Z.z !== "lauf"; } },
-      // Am Pult endlos: typstage kuerzt sonst einen spaeteren Stand des Saals
-      // auf diese Laenge, und die Kennung in den Tausendsteln waere weg.
-      duration: { get: function () { return PULT ? 1e9 : (bei() + (Z.z === "ende" ? 0 : 1)) * 10 + .5; } },
-      currentTime: { get: filmZeit, set: stelleFilm }
-    });
-    film.play = function () { if (!vomSaal) befiehl(0); return Promise.resolve(); };
-    film.pause = function () { if (!vomSaal && Z.z === "lauf") befiehl(1); };
-  } catch (x) {}
+  hole(); sage(); melden();
 }
 
 // ── typstage ──────────────────────────────────────────────────────────────
@@ -842,24 +816,27 @@ addEventListener("message", function (e) {
   if (!d || d.typstage !== 1 || e.source !== parent) return;
   if (d.mass) { feinheit(d.px); return; }
   if (d.spiegel) { folge(d.stand); return; }
+  if (d.medium) { befiehl(d.medium, d.wert); return; }
   // Die Folie ist fort: stehen bleiben und die Tasten zurueckgeben.
   if (d.stop) { if (Z.z === "lauf") Z.z = "pause"; folgt = false; abgeben(); return; }
   if (d.jobs) {
+    var erst = !gehoert;
     gehoert = true;
-    if (d.reset) bereit();
+    if (d.reset) { bereit(); gesehen = ""; }
     d.jobs.forEach(auftrag);
+    if (erst) Z.e = 1;
   }
 });
 function melde(n) {
   if (gehoert || n > 60) return;
   parent.postMessage({ typstage: 1, ready: 1, spiegel: 1 }, "*");
+  gesagt = ""; sage();
   setTimeout(melde, 150, n + 1);
 }
 lade().then(function () {
   var skala = 1;
   try { skala = parseFloat(frameElement.dataset.skala) || 1; } catch (x) {}
   feinheit(skala);
-  leiheFilm();
   requestAnimationFrame(takt);
   // Fuer Pruefungen von aussen.
   window.buehne = { get stand() { return S; }, get klang() { return K && K.bei == null ? note(performance.now() - K.ab) : null; }, get lauf() { return { r: Z.r, s: Z.s, z: Z.z, t: Z.t, n: W.b_n(), folgt: folgt, buch: buch }; } };

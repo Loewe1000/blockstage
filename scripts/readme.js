@@ -19,7 +19,7 @@ const BILDER = [[2, 1, "catch"], [3, 1, "calliope"], [4, 1, "roberta"], [5, 1, "
   if (process.argv[2] === "pruefen") return;
   for (const [i, s, n] of BILDER) {
     tu("pdftoppm", ["-r", "120", "-f", s, "-l", s, "-singlefile", "-png", `${ort}/${i}.pdf`, `${ort}/${n}`]);
-    tu("magick", [`${ort}/${n}.png`, "-gravity", "north", "-crop", "100%x73%+0+114", "+repage", "-fuzz", "1%", "-trim", "-bordercolor", "#fafafa", "-border", "24", `${ort}/${n}.png`]);
+    tu("magick", [`${ort}/${n}.png`, "-gravity", "north", "-crop", "100%x73%+0+114", "+repage", "-fuzz", "1%", "-trim", "-bordercolor", "white", "-border", "24", `${ort}/${n}.png`]);
     tu("pngquant", ["--force", "--quality", "70-95", "--output", `docs/${n}.png`, `${ort}/${n}.png`]);
   }
   const { starte, schlaf, chromePfad } = require([process.env.CDP, path.join(os.homedir(), ".claude/skills/typstage/scripts/cdp.js")].find(p => p && fs.existsSync(p)));

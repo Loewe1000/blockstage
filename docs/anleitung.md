@@ -6,7 +6,7 @@ der Aufbau und die Prüfungen in [entwicklung.md](entwicklung.md).
 Alle Beispiele gehören in ein Deck mit diesem Kopf:
 
 ```typ no-run
-#import "@preview/typstage:0.6.0": *
+#import "@preview/typstage:0.7.0": *
 #import "@preview/blockstage:0.1.0": *
 #show: presentation.with(title: [Mein Deck])
 ```
@@ -58,10 +58,14 @@ Die vollständige Liste steht über `scratch-stage` in `src/buehne.typ`.
 - **Vom Pult aus:** In der Sprecheransicht mit `m` den Zeiger wählen, dann lassen sich die Knöpfe in der Vorschau
   mit der Maus bedienen, und der Beamer zeigt dasselbe. Mit dem Stift, der anfangs gewählt ist, malt ein Klick.
   `start` und `steps` laufen auch ohne Zeiger über das gewöhnliche Weiterblättern.
-- **Mit der Mediensteuerung:** typstage behandelt die Bühne wie einen Film. `k` startet und hält an, `l` geht einen
-  Block vor, `j` einen zurück, im Saal wie am Pult und dort auch mit den drei Knöpfen neben der Folie, ohne Zeiger.
-  In der Zeitleiste des Blatts »Medien« sind zehn Sekunden ein Block. Bei zwei Bühnen auf einer Folie gelten die
-  Tasten beiden. Benutzt das laufende Programm selbst eine dieser Tasten, gehört sie ihm, solange die Bühne den Fokus hat.
+- **Mit der Mediensteuerung:** `k` startet und hält an, `l` geht einen Block vor, `j` einen zurück, im Saal wie am
+  Pult und dort auch mit den drei Knöpfen neben der Folie, ohne Zeiger. Im Blatt »Medien« steht, der wievielte Block
+  dran ist. War ein Programm einmal zu Ende, lässt es sich dort auch mit der Leiste auf einen Block stellen. Bei zwei
+  Bühnen auf einer Folie gelten die Tasten beiden. Benutzt das laufende Programm selbst eine dieser Tasten, gehört sie
+  ihm, solange die Bühne den Fokus hat.
+- Wird der Beamer schwarz, hält das Programm an. Wird es wieder hell, läuft es weiter.
+- Geht das Pult erst auf, wenn ein Programm schon läuft, läuft es im Saal weiter. Die Knöpfe am Pult bedienen es,
+  die Vorschau dort bleibt aber stehen, bis jemand in ihr etwas anklickt. Dann beginnt der Lauf des Pults.
 - Ist jedes Skript zu Ende, ist kein Block mehr umrandet, auch wenn das Programm noch auf Tasten horcht.
 - Beim Verlassen der Folie hält das Programm an.
 
@@ -197,7 +201,7 @@ Tippfehler melden sich beim Übersetzen mit Blocknummer und Begründung.
   Skript davor.
 - **Pult und Saal:** Das Pult schickt Startwert, Eingaben und Rechenschritt, der Saal rechnet nach und zeigt
   dasselbe. Den Rückweg gibt es nicht: Was jemand im Saalfenster anklickt, sieht das Pult nicht. Bis zum nächsten
-  Start am Pult laufen beide dann getrennt. Schweigt das Pult mitten im Lauf länger als eine Sekunde, etwa weil
+  Start oder Befehl am Pult laufen beide dann getrennt. Schweigt das Pult mitten im Lauf länger als eine Sekunde, etwa weil
   sein Fenster verdeckt ist, läuft der Saal allein weiter.
 - Jede Bühne vergrößert die HTML-Datei um rund 0,4 MB, weil sie die Maschine mitbringt.
 - Geprüft in Chrome. Safari und Firefox sind nicht geprüft.

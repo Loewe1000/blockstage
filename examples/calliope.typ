@@ -2,7 +2,7 @@
 //
 //   bash scripts/beispiele.sh        baut HTML, PDF und Handout nach build/
 //
-#import "@preview/typstage:0.6.0": *
+#import "@preview/typstage:0.7.0": *
 #import "@preview/blockstage:0.1.0": calliope-stage
 
 #set text(lang: "de", hyphenate: false)
@@ -13,7 +13,7 @@
   handout: if "handout" in sys.inputs { int(sys.inputs.handout) } else { false },
 )
 
-#let calliope = calliope-stage.with(language: "de", height: 318pt)
+#let calliope = calliope-stage.with(language: "de", height: 304pt)
 #let frage(body) = block(below: 14pt, text(20pt, body))
 
 == Ein Herz, das schlägt

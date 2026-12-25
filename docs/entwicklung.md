@@ -2,7 +2,7 @@
 
 ## Bauen und prüfen
 
-`typst` ab 0.15 und das lokale typstage 0.6.0 genügen. Installiert wird nichts, der Paketpfad liegt in `build/`.
+`typst` ab 0.15 und das lokale typstage 0.7.0 genügen. Installiert wird nichts, der Paketpfad liegt in `build/`.
 
 ```bash
 bash scripts/beispiele.sh    # je Deck in examples/ .html, .pdf und -handout.pdf in build/
@@ -11,7 +11,7 @@ node scripts/readme.js       # übersetzt jedes Beispiel der README und erneuert
 bash scripts/build.sh        # nur nach Änderungen in rust/, braucht rustup
 ```
 
-Liegt typstage woanders, nennt `TYPSTAGE=/pfad/zu/0.6.0` den Ort.
+Liegt typstage woanders, nennt `TYPSTAGE=/pfad/zu/0.7.0` den Ort.
 
 ## Wie es gebaut ist
 
@@ -21,6 +21,10 @@ verschieden rechnen. Schleifen geben je Durchlauf ein Bild ab, 30 je Sekunde, wi
 
 Die Umrisse zum Hervorheben stammen aus dem SVG von Blockst. Passt ihre Zahl nicht zum Baum, wird nichts
 hervorgehoben.
+
+In der Mediensteuerung meldet sich die Bühne über die Brücke als Medium an (`medium`, ab typstage 0.7.0), ein Schritt
+ist ein Block. typstage schickt jeden Befehl an genau ein Fenster. Meist führt das Pult; lief das Programm aber schon,
+bevor es aufging, führt der Saal. Er übernimmt vom Pult darum nur einen neuen Stand, nicht die Wiederholung eines alten.
 
 ### Warum keine vorhandene Lösung
 
@@ -62,7 +66,4 @@ Eingaben noch Knöpfe. `embed` mit einem eigenen Rahmen kann beides.
 6. Eigene Knöpfe am Pult. Ein Rahmen meldet sie an (`{typstage: 1, knoepfe: [{id, titel, bild, an}]}`), das Pult
    zeigt sie in seiner Leiste, solange die Folie da ist, und schickt den Druck zurück (`{typstage: 1, knopf: id}`).
    Dann braucht es weder Zeigermodus noch kleine Knöpfe in der Vorschau, und der Stift bleibt in der Hand.
-7. Ein eingebettetes Dokument in der Mediensteuerung. Heute steht dafür ein leerer `video` neben der Bühne, dem sie
-   ihren Lauf leiht (`leiheFilm` in `assets/buehne-boot.js`). Sauberer wäre eine Anmeldung über die Brücke mit
-   eigener Sprungweite, damit statt »10 s« ein Block dasteht.
-8. Eine Datei, die mehrere Rahmen gemeinsam nutzen, damit die Maschine nur einmal im Deck liegt.
+7. Eine Datei, die mehrere Rahmen gemeinsam nutzen, damit die Maschine nur einmal im Deck liegt.

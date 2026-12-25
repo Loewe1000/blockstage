@@ -2,7 +2,7 @@
 //
 //   bash scripts/beispiele.sh        baut HTML, PDF und Handout nach build/
 //
-#import "@preview/typstage:0.6.0": *
+#import "@preview/typstage:0.7.0": *
 #import "@preview/blockstage:0.1.0": robot-stage, turtle-stage
 
 #set text(lang: "de", hyphenate: false)
@@ -14,8 +14,8 @@
 )
 
 #let frage(body) = block(below: 14pt, text(20pt, body))
-#let roboter = robot-stage.with(height: 318pt)
-#let kroete = turtle-stage.with(height: 318pt)
+#let roboter = robot-stage.with(height: 304pt)
+#let kroete = turtle-stage.with(height: 304pt)
 
 == Kommt der Roboter ans Ziel?
 #frage[Lauft das Programm im Kopf durch. Auf welchem Feld endet es?]
