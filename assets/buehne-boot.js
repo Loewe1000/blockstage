@@ -56,6 +56,39 @@ neu("button", { type: "button", text: "OK" }, frage).addEventListener("click", a
 var hinweis = neu("div", { id: "hinweis", hidden: "" }, buehne);
 if (DATEN.uebersprungen.length) buehne.title = DATEN.uebersprungen.join("\n");
 
+document.documentElement.style.setProperty("--wert", DATEN.farben[0]);
+document.documentElement.style.setProperty("--marke", DATEN.farben[1]);
+
+// ── Das Gitter des Roboters ───────────────────────────────────────────────
+var T = DATEN.texte, gitter = null, ergebnis = null;
+if (T) {
+  document.body.className = "gitter";
+  gitter = buehne.insertBefore(document.createElementNS(NS, "svg"), blasen);
+  gitter.setAttribute("viewBox", "0 0 " + B + " " + H);
+  gitter.innerHTML = "<g><g></g><g></g><g></g></g>";
+  ergebnis = neu("div", { id: "ergebnis", hidden: "" }, buehne);
+  ergebnis.style.fontSize = 15 * E + "px";
+}
+var altBoden = "", altWinkel = 0, altN = -1;
+function maleGitter() {
+  var w = S.welt, g = gitter.firstElementChild, k = g.children, c = w.lage[2] / 40;
+  g.setAttribute("transform", "translate(" + w.lage[0] + " " + w.lage[1] + ") scale(" + c + ")");
+  if (w.boden !== altBoden) { altBoden = w.boden; k[0].innerHTML = w.boden; }
+  if (k[1].children.length !== w.kisten.length) k[1].innerHTML = w.kisten.map(function () { return "<g>" + w.kiste + "</g>"; }).join("");
+  if (!k[2].firstChild) k[2].innerHTML = w.figur;
+  // Vorwaerts sieht man jeden Zug, zurueck und an den Anfang geht es sofort.
+  gitter.classList.toggle("ruckt", S.n < altN || altN < 0);
+  altN = S.n;
+  w.kisten.forEach(function (o, i) { k[1].children[i].style.transform = "translate(" + (o[0] * 40 + 20) + "px," + (o[1] * 40 + 20) + "px)"; });
+  // Immer den kurzen Weg drehen.
+  altWinkel += ((w.robo[2] * 90 - altWinkel) % 360 + 540) % 360 - 180;
+  k[2].style.transform = "translate(" + (w.robo[0] * 40 + 20) + "px," + (w.robo[1] * 40 + 20) + "px) rotate(" + altWinkel + "deg)";
+  var t = w.ergebnis ? T[w.ergebnis] : "";
+  if (Array.isArray(t)) t = t[Math.min(w.rest, 2) - 1].replace("{n}", w.rest);
+  ergebnis.hidden = !t; ergebnis.textContent = t;
+  ergebnis.className = w.ergebnis === "geschafft" ? "gut" : w.gescheitert ? "schlecht" : "";
+}
+
 // ── Der Calliope ──────────────────────────────────────────────────────────
 // Statt der Figuren liegt seine Zeichnung auf der Buehne. Fuehler und
 // Bewegungen, die das Programm benutzt, stehen als Regler und Knoepfe darunter.
@@ -71,11 +104,12 @@ function baueGeraet() {
   [].forEach.call(platte.querySelectorAll("[id]"), function (e) { teile[e.id] = e; });
   var svg = platte.firstElementChild;
   svg.removeAttribute("width"); svg.removeAttribute("height");
+  if (teile.logo) teile.logo.classList.add("logo");
   teile.ab.setAttribute("visibility", G.knoepfe.indexOf("ab") >= 0 ? "visible" : "hidden");
   G.knoepfe.forEach(function (n) {
     var k = teile[n];
     k.classList.add("frei"); k.setAttribute("role", "button"); k.setAttribute("data-knopf", n);
-    k.setAttribute("aria-label", wort("Knopf ", "Button ") + (n === "ab" ? "A+B" : n.toUpperCase()));
+    k.setAttribute("aria-label", wort("Knopf ", "Button ") + (n === "ab" ? "A+B" : n === "logo" ? "Logo" : n.toUpperCase()));
     k.addEventListener("pointerdown", function (e) {
       e.preventDefault();
       try { k.setPointerCapture(e.pointerId); } catch (x) {}
@@ -87,15 +121,16 @@ function baueGeraet() {
   var fuss = neu("div", { id: "fuss" }, buehne);
   fuss.style.fontSize = 14 * E + "px";
   var NEIGEN = { shake: wort("schütteln", "shake"), left: wort("links neigen", "tilt left"), right: wort("rechts neigen", "tilt right"),
-    front: wort("vorne neigen", "tilt forward"), back: wort("hinten neigen", "tilt back") };
+    front: wort("vorne neigen", "tilt forward"), back: wort("hinten neigen", "tilt back"), up: wort("aufrecht", "upright"), down: wort("kopfüber", "upside down"),
+    facedown: wort("auf Vorderseite", "face down"), faceup: wort("auf Rückseite", "face up"), fall: wort("fallen", "fall") };
   G.gesten.forEach(function (n) {
     neu("button", { type: "button", text: NEIGEN[n], "data-geste": n }, fuss).addEventListener("click", function () { wach(); nimm(); notiere(["g", n]); });
   });
-  var NAME = { temperature: wort("Temperatur", "Temperature"), light: wort("Licht", "Light"), sound: wort("Lautstärke", "Sound") };
+  var NAME = { temperature: wort("Temperatur", "Temperature"), light: wort("Licht", "Light"), sound: wort("Lautstärke", "Sound"), compass: wort("Kompass", "Compass") };
   G.fuehler.forEach(function (f) {
     var l = neu("label", {}, fuss), t = neu("span", {}, l);
     var r = neu("input", { type: "range", min: f[2], max: f[3], step: 1, "data-fuehler": f[0] }, l);
-    regler.push({ i: f[1], r: r, t: t, name: NAME[f[0]] || f[0], mass: f[0] === "temperature" ? " \u00b0C" : f[0].length === 1 ? " mg" : "" });
+    regler.push({ i: f[1], r: r, t: t, name: NAME[f[0]] || f[0], mass: f[0] === "temperature" ? " \u00b0C" : f[0] === "compass" ? "\u00b0" : G.nepo && f[0] !== "x" && f[0] !== "y" && f[0] !== "z" ? " %" : f[0].length === 1 ? " mg" : "" });
     function stelle(immer) {
       FW[f[1]] = +r.value; malen = true;
       if (Z.z !== "lauf" && Z.z !== "pause" || !immer && S && S.bild === mausBild) return;
@@ -108,12 +143,23 @@ function baueGeraet() {
 }
 // Ein Geraet ist an, sobald man es anfasst.
 function wach() { if (Z.z !== "lauf" && Z.z !== "pause") starte(false); }
-function druecke(n) { wach(); if (haelt[n]) return; nimm(); haelt[n] = 1; notiere(["t", n, 1]); }
-function lasse(n) { if (!haelt[n]) return; delete haelt[n]; if (!folgt && (Z.z === "lauf" || Z.z === "pause")) notiere(["t", n, 0]); }
+// Fragt ein Programm die Knoepfe nur ab, muss einer unten sein, wenn der Block
+// drankommt. Angehalten bleibt er darum unten, bis man ihn noch einmal drueckt;
+// beim langsamen Zusehen ueberdauert er die naechsten zwei Bloecke.
+function haftet() { return G.abfrage && Z.z === "pause"; }
+function druecke(n) {
+  if (haelt[n] && haftet()) { nimm(); delete haelt[n]; notiere(["t", n, 0]); return; }
+  wach(); if (haelt[n]) return; nimm(); haelt[n] = 1; notiere(["t", n, 1]);
+}
+function lasse(n, spaet) {
+  if (!haelt[n] || haftet()) return;
+  if (G.abfrage && !spaet && DAUER[Z.t] && Z.z === "lauf") { setTimeout(lasse, 2 * DAUER[Z.t], n, true); return; }
+  delete haelt[n]; if (!folgt && (Z.z === "lauf" || Z.z === "pause")) notiere(["t", n, 0]); }
 function maleGeraet() {
   var g = S.geraet;
   g.led.forEach(function (l, i) { teile["L" + i].setAttribute("opacity", l ? .3 + .7 * l * g.hell / 65025 : 0); });
   g.rgb.forEach(function (c, i) {
+    if (!teile["C" + i]) return;
     teile["C" + i].setAttribute("fill", c);
     teile["C" + i].setAttribute("opacity", c === "#000000" ? 0 : .3 + .7 * g.rgbhell / 100);
   });
@@ -264,7 +310,7 @@ function stoppe() {
   if (Z.z !== "lauf" && Z.z !== "pause") return;
   notiere(["h"]); Z.z = "ende"; endeUm = performance.now();
 }
-function weiter() { if (Z.z === "pause") { Z.z = "lauf"; rest = DAUER[Z.t] || 0; } else if (Z.z !== "lauf") starte(false); }
+function weiter() { if (Z.z === "pause") { Z.z = "lauf"; rest = DAUER[Z.t] || 0; if (G && G.abfrage) loslassen(); } else if (Z.z !== "lauf") starte(false); }
 function zurueck() {
   if (!pfad.length) return;
   nachlauf = false;
@@ -478,7 +524,7 @@ function maleFiguren() {
 }
 var altBlasen = "", altWerte = "", altMarken = "", altStand = "", altFrage = null;
 function male() {
-  if (G) maleGeraet(); else maleFiguren();
+  if (G) maleGeraet(); else if (T) maleGitter(); else maleFiguren();
   maleBlasen();
   var w = S.variablen.filter(function (v) { return v.da; });
   if (DATEN.lage) {
@@ -486,10 +532,11 @@ function male() {
     w = [[wort("x-Position", "x position"), h.x], [wort("y-Position", "y position"), h.y], [wort("Richtung", "direction"), h.richtung]]
       .map(function (l) { return { name: l[0], anzeige: rund(l[1]), lage: 1 }; }).concat(w);
   }
+  if (T && S.welt.da) w = [{ name: "trägt", anzeige: String(S.welt.tasche), traegt: 1 }].concat(w);
   var marke = JSON.stringify(w);
   if (marke !== altWerte) {
     altWerte = marke; werte.textContent = "";
-    w.forEach(function (v) { var d = neu("div", { text: v.name + " " }, werte); neu("b", v.lage ? { text: v.anzeige, class: "lage" } : { text: v.anzeige }, d); });
+    w.forEach(function (v) { var d = neu("div", { text: v.name + " " }, werte); neu("b", v.lage || v.traegt ? { text: v.anzeige, class: v.lage ? "lage" : "traegt" } : { text: v.anzeige }, d); });
   }
   if ((S.frage || null) !== altFrage) {
     altFrage = S.frage || null; frage.hidden = altFrage === null;
@@ -518,6 +565,7 @@ function maleBlasen() {
 }
 var MASSE = DATEN.umrisse.map(function (u) {
   var b = 0, h = 0;
+  if (u.length > 4) return [u[4], u[5], true];
   u[3].replace(/L ?([\d.]+) ([\d.]+)/g, function (_, x, y) { b = Math.max(b, +x); h = Math.max(h, +y); });
   // MakeCode schreibt seine Kanten waagerecht und senkrecht, dazu die Ecke.
   if (G) u[3].replace(/([HV]) ?([\d.]+)/g, function (_, k, z) { if (k === "H") b = Math.max(b, +z + 4); else h = Math.max(h, +z + 4); });
@@ -541,10 +589,12 @@ function durchlauf(s, u, m) {
   g.setAttribute("transform", "translate(" + u[0] + " " + u[1] + ") scale(" + u[2] + ")");
   g.appendChild(r); g.appendChild(t); marken.appendChild(g);
   var kurz = s[1] + (s[2] ? wort(" von ", " of ") + s[2] : "");
-  t.setAttribute("x", 14); t.setAttribute("y", m[1] - 9);
+  // Bei Blockly ist der Fuss schmal; der Zaehler sitzt mittig darauf.
+  var fuss = m[2] ? 13.5 : 23.5;
+  t.setAttribute("x", 14); t.setAttribute("y", m[1] - fuss + 14.5);
   t.textContent = wort("Durchlauf ", "Round ") + kurz;
   if (t.getComputedTextLength() > m[0] - 52) t.textContent = kurz;
-  r.setAttribute("x", 6); r.setAttribute("y", m[1] - 23.5); r.setAttribute("rx", 4);
+  r.setAttribute("x", 6); r.setAttribute("y", m[1] - fuss); r.setAttribute("rx", 4);
   r.setAttribute("width", t.getComputedTextLength() + 16); r.setAttribute("height", 19.5);
 }
 function rund(z) { return String(Math.round(z * 10) / 10).replace(".", DE ? "," : ".").replace("-", "\u2212"); }

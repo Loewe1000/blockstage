@@ -2,13 +2,16 @@
 // beides lebendig macht.
 
 #import "@preview/typstage:0.6.0": anim, bridge-job, embed
-#import "@preview/blockst:0.4.1": makecode, scratch
+#import "@preview/blockst:0.4.1": blockly, makecode, nepo, scratch
 #import "figuren.typ": actor
-#import "programm.typ": base64, bis, FUEHLER, druecke, geraet-nutzlast, hauptfigur, nutzlast, pruefen, quelltext, rechne-bild
+#import "programm.typ": base64, druecke, ERGEBNIS, ergebnissatz, fuehler-von, FUEHLER, geraet-nutzlast, hauptfigur, jwinf-nutzlast, nutzlast, pruefen, quelltext, rechne-bild
 
 #let boot = read("../assets/buehne-boot.js")
 #let stil = read("../assets/buehne.css")
 #let calliope-bild = read("../assets/calliope.svg")
+#let microbit-bild = read("../assets/microbit.svg")
+/// Open Robertas Calliope hat noch eine einzige RGB-LED, die mittlere.
+#let roberta-bild = calliope-bild.split("\n").filter(z => not z.contains("id=\"C0\"") and not z.contains("id=\"C2\"")).join("\n")
 #let wasm-text = base64(read("../assets/maschine.wasm", encoding: none))
 
 #let BREIT = 480
@@ -106,9 +109,58 @@
     teile
   }).join(default: ()).map(t => (
     // Einen halben Strich nach innen, sonst faerbt der Nachbar den Rand.
-    bloecke: t, y: t.first().y + .6, b: calc.max(..t.map(rechts)),
-    h: calc.max(..t.map(b => b.y + unten(b) * b.s)) - t.first().y - 2.2,
+    bloecke: t, y: t.first().y + 1.1, b: calc.max(..t.map(rechts)),
+    h: calc.max(..t.map(b => b.y + unten(b) * b.s)) - t.first().y - 2.7,
   ))
+}
+
+/// Rechte und untere Kante eines Umrisses, Punkt fuer Punkt verfolgt: Blockly
+/// und Open Roberta schreiben ihre Seiten als relative Stuecke. Loecher im
+/// Umriss beginnen mit einem zweiten M und zaehlen nicht.
+#let kanten(d) = {
+  let (x, y, b, h, art, z) = (0, 0, 0, 0, "", ())
+  let braucht = (m: 2, l: 2, h: 1, v: 1, a: 7, c: 6, s: 4, q: 4, z: 0)
+  let erster = true
+  // Zeichen wie das Zahnrad sind keine Bloecke.
+  if not d.starts-with("m 0,") { return (b: 0, h: 0) }
+  for t in d.matches(regex("[A-Za-z]|-?[0-9.]+")) {
+    let t = t.text
+    if t.match(regex("^[A-Za-z]$")) != none {
+      if t == "M" and not erster { break }
+      (art, z, erster) = (t, (), false)
+      continue
+    }
+    z.push(float(t))
+    let k = lower(art)
+    if z.len() < braucht.at(k) { continue }
+    let rel = art == k
+    if k == "h" { x = z.at(0) + if rel { x } else { 0 } } else if k == "v" { y = z.at(0) + if rel { y } else { 0 } } else {
+      let (u, w) = z.slice(-2)
+      (x, y) = if rel { (x + u, y + w) } else { (u, w) }
+    }
+    (b, h, z) = (calc.max(b, x), calc.max(h, y), ())
+  }
+  (b: b, h: h)
+}
+/// Bis wohin nach rechts ueberhaupt etwas steht, auch angesteckte Werte.
+#let weite(n, x, s) = {
+  let v = versatz(n)
+  let (x, s) = (x + v.x * s, s * v.s)
+  let e = erstes(n)
+  calc.max(if e != none and e.tag == "path" { x + kanten(e.attrs.d).b * s } else { 0 }, ..gruppen(n).map(k => weite(k, x, s)))
+}
+
+/// Dasselbe fuer Blockly und Open Roberta. Loecher fuer eingesteckte Werte
+/// beginnen mit einem zweiten M und werden nicht mit umrandet. Hier ragen Werte rechts aus ihrer
+/// Anweisung heraus, und die Hoehe sagt der Umriss. Die Nase misst vier.
+#let umrisse-blockly(daten) = {
+  let w = xml(daten).find(k => type(k) == dictionary and k.tag == "svg")
+  let breit = calc.max(..gruppen(w).map(g => weite(g, 0, 1)))
+  gruppen(w).map(g => skripte(g, 0, 0, 1)).join(default: ()).map(t => {
+    let t = t.map(b => { let k = kanten(b.d); b + (d: b.d.split("M").first().trim(), mass: (k.b, k.h - 4)) })
+    (bloecke: t, y: t.first().y - 1, b: breit + 2,
+      h: calc.max(..t.map(b => b.y + (b.mass.at(1) + 4) * b.s)) - t.first().y + 2)
+  })
 }
 
 /// Skripte auf Spalten verteilen, sodass die Bloecke moeglichst gross werden.
@@ -148,6 +200,28 @@
 /// statt das Falsche.
 #let zaehle(baum) = baum.map(b => 1 + zaehle(b.at("body", default: ())) + zaehle(b.at("else-body", default: ()))).sum(default: 0)
 
+#let zaehle-nepo(skripte) = skripte.map(s => s.map(b => 1 + zaehle-nepo(b.rows.filter(z => z.kind == "statement").map(z => z.body))).sum(default: 0)).sum(default: 0)
+
+/// Worin sich die Blocksprachen fuer den Aufbau unterscheiden: wie Blockst sie
+/// setzt und benennt, wie man ihre Umrisse findet, und die Farben von
+/// Variable und Durchlaufzaehler.
+#let ARTEN = {
+  let mc(profil) = (setze: (q, l) => makecode(q, language: l, profile: profil, scale: 100%), titel: "MakeCode",
+    alt: "Scratch blocks", umrisse: umrisse-makecode, zaehle: zaehle, wert: "#c4314b", marke: "#0c3d14")
+  let jw(profil) = (setze: (q, l) => blockly(q, profile: profil, scale: 100%), titel: "Blockly", alt: "Scratch blocks",
+    umrisse: umrisse-blockly, zaehle: zaehle, wert: "#7a4f9e", marke: "#1c2530")
+  (
+    scratch: (setze: (q, l) => scratch(q, language: l, scale: 100%), titel: "Scratch", alt: "Scratch blocks",
+      umrisse: umrisse, zaehle: zaehle, wert: "#ff8c1a", marke: "#8a5200"),
+    calliope: mc("makecode-calliope") + (bild: calliope-bild, geraet: "Calliope mini"),
+    microbit: mc("makecode") + (bild: microbit-bild, geraet: "micro:bit"),
+    nepo: (setze: (q, l) => nepo(q, language: l, scale: 100%), titel: "Open Roberta", alt: "NEPO-Blöcke",
+      umrisse: umrisse-blockly, zaehle: zaehle-nepo, wert: "#7d71a8", marke: "#1c2530", bild: roberta-bild, geraet: "Calliope mini"),
+    robot: jw("jwinf"),
+    turtle: jw("jwinf-turtle"),
+  )
+}
+
 // ── Das Standbild ───────────────────────────────────────────────────────────
 
 #let ROT = rgb("#ff8c1a")
@@ -182,11 +256,10 @@
   ("x-Position", "y-Position", "Richtung")
 } else { ("x position", "y position", "direction") }
 
-#let ROT-MC = rgb("#c4314b")
 /// Die Anzeigen der Variablen in der Ecke.
-#let werteliste(l, e) = place(top + left, dx: 6 * e, dy: 6 * e, {
+#let werteliste(l, e, dir: ttb) = place(top + left, dx: 6 * e, dy: 6 * e, {
   set text(size: 15 * e, fill: TINTE)
-  stack(spacing: 4 * e, ..l.map(v => box(
+  stack(dir: dir, spacing: 4 * e, ..l.map(v => box(
     fill: luma(96%), stroke: .8 * e + luma(75%), radius: 3 * e, inset: (x: 6 * e, y: 4 * e),
     grid(columns: 2, column-gutter: 7 * e, align: horizon, v.name,
       box(fill: v.at("farbe", default: ROT), radius: 3 * e, inset: (x: 6 * e, y: 3 * e), text(fill: white, weight: "bold", v.anzeige))))))
@@ -234,8 +307,26 @@
   })
 }
 
-/// Der Calliope auf Papier. Die Zeichnung ist dieselbe wie im Browser.
-#let calliope-standbild(zustand, breite, rahmen, ab: false) = {
+/// Roboter und Gitter auf Papier; das Bild zeichnet die Maschine.
+#let robot-standbild(zustand, breite, rahmen) = {
+  let e = breite / BREIT
+  let w = zustand.welt
+  let wert = rgb(ARTEN.robot.wert)
+  let satz = ergebnissatz(w)
+  box(width: breite, height: HOCH * e, clip: true, fill: white, stroke: 1pt + rahmen, radius: 3pt, {
+    place(top + left, image(bytes(w.svg), format: "svg", width: 100%, alt: "Roboter im Gitter"))
+    werteliste(dir: ltr, (if w.da { ((name: "trägt", farbe: rgb("#2f7de0"), anzeige: str(w.tasche)),) } else { () })
+      + zustand.variablen.filter(v => v.da).map(v => v + (farbe: wert)), e)
+    if satz != none {
+      place(bottom + center, dy: -6 * e, box(radius: 3 * e, inset: (x: 9 * e, y: 5 * e),
+        fill: rgb(if w.ergebnis == "geschafft" { "#2c7a3a" } else if w.gescheitert { "#b3261e" } else { "#56616d" }),
+        text(size: 15 * e, fill: white, weight: "medium", satz)))
+    }
+  })
+}
+
+/// Ein Geraet auf Papier. Die Zeichnung ist dieselbe wie im Browser.
+#let geraet-standbild(zustand, breite, rahmen, art, ab: false) = {
   let e = breite / BREIT
   let g = zustand.geraet
   let werte = (AB: if ab { "visible" } else { "hidden" }, T: if g.ton > 0 { "visible" } else { "hidden" }, HZ: str(calc.round(g.ton)) + " Hz")
@@ -244,10 +335,10 @@
     werte.insert("C" + str(i), c)
     werte.insert("O" + str(i), str(if c == "#000000" { 0 } else { .3 + .7 * g.rgbhell / 100 }))
   }
-  let bild = calliope-bild.replace(regex("\\{(\\w+)\\}"), m => werte.at(m.captures.at(0)))
+  let bild = ARTEN.at(art).bild.replace(regex("\\{(\\w+)\\}"), m => werte.at(m.captures.at(0)))
   box(width: breite, height: HOCH * e, clip: true, fill: white, stroke: 1pt + rahmen, radius: 3pt, {
-    place(top + left, image(bytes(bild), format: "svg", width: 100%, alt: "Calliope mini"))
-    werteliste(zustand.variablen.filter(v => v.da).map(v => v + (farbe: ROT-MC)), e)
+    place(top + left, image(bytes(bild), format: "svg", width: 100%, alt: ARTEN.at(art).geraet))
+    werteliste(zustand.variablen.filter(v => v.da).map(v => v + (farbe: rgb(ARTEN.at(art).wert))), e)
   })
 }
 
@@ -300,6 +391,7 @@
 
     let last = nutzlast()
     let geraet = last.at("geraet", default: false)
+    let art = ARTEN.at(last.art)
     let befund = pruefen(last, language, unsupported)
     let papier = papier(rechne-bild(last, still, seed, answers), last, sw)
     let tempo = if speed != auto { speed } else if (befund.tasten + befund.knoepfe + befund.gesten + befund.fuehler).len() > 0 or befund.maus { "full" } else {
@@ -310,13 +402,13 @@
     // Blockst gibt sein SVG nicht heraus, setzt es aber als Bild, und ein Bild
     // verraet seine Quelle. Alles Weitere entsteht darum in dieser Regel.
     show image: it => {
-      if it.alt != "Scratch blocks" or type(it.source) != bytes { return it }
-      let teile = if geraet { umrisse-makecode(it.source) } else { umrisse(it.source) }
+      if it.alt != art.alt or type(it.source) != bytes { return it }
+      let teile = (art.umrisse)(it.source)
       let v = verteile(teile, bb / .75pt, h / .75pt, max-scale / 100%)
       let f = .75 * v.f
       let bloecke = teile.zip(v.orte).map(((t, o)) => t.bloecke.map(b => (
-        (b.x + o.x) * f + UEBER.pt(), (b.y - t.y + o.y) * f + UEBER.pt(), b.s * f, b.d))).join()
-      let passt = bloecke.len() == zaehle(last.figuren.first().baum)
+        (b.x + o.x) * f + UEBER.pt(), (b.y - t.y + o.y) * f + UEBER.pt(), b.s * f, b.d, ..b.at("mass", default: ())))).join()
+      let passt = bloecke.len() == (art.zaehle)(last.figuren.first().baum)
       let dok = (
         "<!doctype html><meta charset=\"utf-8\"><style>" + stil + "</style><body><script>\nvar DATEN=" + js((
           name: name,
@@ -326,8 +418,10 @@
           saat: if seed == auto { none } else { seed },
           tempo: tempo,
           lage: lage,
-          geraet: if geraet { (bild: calliope-bild, knoepfe: befund.knoepfe, gesten: befund.gesten,
-            fuehler: befund.fuehler.map(n => (n, FUEHLER.keys().position(k => k == n), ..FUEHLER.at(n).slice(1)))) },
+          farben: (art.wert, art.marke),
+          texte: if last.art == "robot" { ERGEBNIS },
+          geraet: if geraet { (bild: art.bild, abfrage: befund.abfrage, nepo: last.nepo, knoepfe: befund.knoepfe, gesten: befund.gesten,
+            fuehler: befund.fuehler.map(n => (n, FUEHLER.keys().position(k => k == n), ..fuehler-von(last.art).at(n).slice(1)))) },
           deutsch: language.starts-with("de"),
           uebersprungen: befund.uebersprungen,
           buehne: (x: (sx + UEBER).pt(), y: UEBER.pt(), b: sw.pt(), h: sh.pt()),
@@ -337,7 +431,7 @@
       block(width: platz.width, height: h, spacing: 0pt, {
         for (i, (t, o)) in teile.zip(v.orte).enumerate() {
           place(top + left, dx: o.x * f * 1pt, dy: o.y * f * 1pt, image(ausschnitt(it.source, t), format: "svg",
-            width: t.b * f * 1pt, alt: if i == 0 { (if geraet { "MakeCode: " } else { "Scratch: " }) + quelle } else { "" }))
+            width: t.b * f * 1pt, alt: if i == 0 { art.titel + ": " + quelle } else { "" }))
         }
         // Das Standbild liegt unter dem Rahmen. `ts-model-still` ist typstages
         // Name dafuer: im Vortrag verborgen, in Uebersicht und Druck zu sehen.
@@ -349,9 +443,7 @@
       })
     }
     set par(leading: 0pt, spacing: 0pt, first-line-indent: 0pt)
-    block(width: 100%, height: h, spacing: 0pt, if geraet {
-      makecode(quelle, language: language, profile: "makecode-calliope", scale: 100%)
-    } else { scratch(quelle, language: language, scale: 100%) })
+    block(width: 100%, height: h, spacing: 0pt, (art.setze)(quelle, language))
   })
   for (n, was) in befehle {
     bridge-job(name, (tu: was), at: str(n))
@@ -432,29 +524,38 @@
   )
 }
 
-/// The Calliope mini as a plain picture. Takes the arguments of
-/// `calliope-stage` that describe the program, a `width`, and `press`, the
-/// inputs that come before the picture, see `calliope-result`.
-#let calliope-still(
-  code, language: "en", width: 240pt, variables: (:), monitors: auto, sensors: (:), press: (), still: auto, seed: auto, unsupported: "error",
-) = context {
-  let last = geraet-nutzlast(code, language, variables, monitors, sensors)
-  let b = pruefen(last, language, unsupported)
-  calliope-standbild(rechne-bild(last + (druecke: druecke(press)), still, seed, ()), width.to-absolute(), luma(70%), ab: "ab" in b.knoepfe)
-}
+/// Zeichnet die Platine auch einen Knopf A+B?
+#let hat-ab(befund) = "ab" in befund.knoepfe
 
-/// A MakeCode program that runs on the slide: its blocks on the left, a
-/// Calliope mini on the right, with working buttons and sensors.
+/// The device as a plain picture: `calliope-still`, `microbit-still` and
+/// `roberta-still`. Takes the arguments of the stage that describe the program,
+/// a `width`, and `press`, the inputs that come before the picture.
+#let geraet-still(
+  art, code, language: "en", width: 240pt, variables: (:), monitors: auto, sensors: (:), press: (), still: auto, seed: auto, unsupported: "error",
+) = context {
+  let last = geraet-nutzlast(code, language, variables, monitors, sensors, art: art)
+  let b = pruefen(last, language, unsupported)
+  geraet-standbild(rechne-bild(last + (druecke: druecke(press)), still, seed, ()), width.to-absolute(), luma(70%), art, ab: hat-ab(b))
+}
+#let calliope-still = geraet-still.with("calliope")
+#let microbit-still = geraet-still.with("microbit")
+#let roberta-still = geraet-still.with("nepo", language: "de")
+
+/// A program that runs on the slide on a device with working buttons and
+/// sensors: its blocks on the left, the device on the right.
 ///
-/// `code` is MakeCode text as Blockst's `makecode` reads it. `sensors` gives
-/// sensors another start value, such as `(temperature: 30, light: 10)`; `x`,
-/// `y` and `z` are the acceleration. Every sensor the program reads gets a
-/// slider. `press` are the inputs before the picture on paper, see
-/// `calliope-result`. All other arguments are those of `scratch-stage`.
-#let calliope-stage(
+/// `calliope-stage` and `microbit-stage` take MakeCode text as Blockst's
+/// `makecode` reads it, `roberta-stage` takes Open Roberta's for the Calliope
+/// mini as `nepo` reads it. `sensors` gives sensors another start value, such as
+/// `(temperature: 30, light: 10)`; `x`, `y` and `z` are the acceleration.
+/// Every sensor the program reads gets a slider. `press` are the inputs before
+/// the picture on paper, see `calliope-result`. All other arguments are those of
+/// `scratch-stage`.
+#let geraet-stage(
+  art,
   code,
   language: "en",
-  name: "calliope",
+  name: auto,
   variables: (:),
   monitors: auto,
   sensors: (:),
@@ -473,9 +574,83 @@
   assert(seed == auto or type(seed) == int and seed >= 0, message:
     "blockstage: `seed` is a whole number from 0 on, or auto, not " + repr(seed) + ".")
   aufbau(
-    quelltext(code), () => geraet-nutzlast(code, language, variables, monitors, sensors) + (druecke: druecke(press)), (),
-    (z, last, b) => calliope-standbild(z, b, luma(70%), ab: last.figuren.first().baum.any(k => k.id == "device_button_event" and k.parts.any(p => p.at("value", default: "") == "A+B"))),
-    language: language, name: name, start: start, steps: steps, still: still, seed: seed, speed: speed,
+    quelltext(code), () => geraet-nutzlast(code, language, variables, monitors, sensors, art: art) + (druecke: druecke(press)), (),
+    (z, last, b) => geraet-standbild(z, b, luma(70%), art, ab: hat-ab(pruefen(last, language, unsupported))),
+    language: language, name: if name == auto { art } else { name }, start: start, steps: steps, still: still, seed: seed, speed: speed,
+    height: height, stage-width: stage-width, gutter: gutter, max-scale: max-scale, unsupported: unsupported,
+  )
+}
+#let calliope-stage = geraet-stage.with("calliope")
+#let microbit-stage = geraet-stage.with("microbit")
+#let roberta-stage = geraet-stage.with("nepo", language: "de", max-scale: 160%)
+
+// ── Jugendwettbewerb Informatik ─────────────────────────────────────────────
+
+#let feld-pruefen(field) = assert(type(field) in (str, array) or type(field) == content and field.func() == raw, message:
+  "blockstage: `field` is the plan of the grid, a raw block with one line per row such as `>..Z`, not " + str(type(field)) + ".")
+
+/// The grid with the robot as a plain picture.
+#let robot-still(code, field: none, commands: (:), width: 240pt, variables: (:), monitors: auto, still: auto, seed: auto, unsupported: "error") = context {
+  feld-pruefen(field)
+  let last = jwinf-nutzlast(code, field, commands, 1, (), variables, monitors)
+  let _ = pruefen(last, "de", unsupported)
+  robot-standbild(rechne-bild(last, still, seed, ()), width.to-absolute(), luma(70%))
+}
+
+/// A robot in a grid, programmed with the blocks of the Jugendwettbewerb
+/// Informatik (Blockst's `blockly` with the profile `jwinf`, German).
+///
+/// - `field` is the plan, one character per cell: `.` empty, `#` obstacle,
+///   `>` `v` `<` `^` the robot and where it looks, `Z` goal, `o` object, `B`
+///   container, `K` box to push, `x` place for a box, `*` a box on its place,
+///   `0` to `9` a number, `T` an empty board to write on. What the program has to
+///   achieve follows from it, and the stage says at the end whether it did.
+/// - `commands` tells what a block of a particular task means, for example
+///   `("hüpfe weiter": "forward", "auf Muschel": "on-object")`. »hebe … auf«,
+///   »sammle … ein«, »nimm …«, »lege … ab« and »schiebe …« are understood as is.
+///
+/// All other arguments are those of `scratch-stage`.
+#let robot-stage(
+  code, field: none, commands: (:), name: "robot", variables: (:), monitors: auto, start: none, steps: (), still: auto, seed: auto,
+  speed: auto, height: 330pt, stage-width: auto, gutter: 18pt, max-scale: 160%, unsupported: "error",
+) = {
+  feld-pruefen(field)
+  aufbau(
+    quelltext(code), () => jwinf-nutzlast(code, field, commands, 1, (), variables, monitors), (),
+    (z, last, b) => robot-standbild(z, b, luma(70%)),
+    language: "de", name: name, start: start, steps: steps, still: still, seed: seed, speed: speed,
+    height: height, stage-width: stage-width, gutter: gutter, max-scale: max-scale, unsupported: unsupported,
+  )
+}
+
+#let faerbe(z, art) = z + (variablen: z.variablen.map(v => v + (farbe: rgb(ARTEN.at(art).wert))))
+
+/// The turtle's drawing as a plain picture.
+#let turtle-still(
+  code, width: 240pt, figure: "turtle", x: 0, y: 0, direction: 0, size: 100, step: 1, variables: (:), monitors: auto, still: auto, seed: auto,
+  unsupported: "error",
+) = context {
+  let figuren = (hauptfigur(none, figure, x, y, direction, size, true),)
+  let last = jwinf-nutzlast(code, none, (:), step, figuren, variables, monitors)
+  let _ = pruefen(last, "de", unsupported)
+  standbild(faerbe(rechne-bild(last, still, seed, ()), "turtle"), last, figuren, width.to-absolute(), luma(70%))
+}
+
+/// The turtle of the Jugendwettbewerb Informatik (profile `jwinf-turtle`,
+/// German). It starts in the middle, looks up, and its pen is down.
+///
+/// `step` is the length of one step in stage units; the stage is 480 wide and
+/// 360 high. `position: true` shows x, y and direction. All other arguments are
+/// those of `scratch-stage`.
+#let turtle-stage(
+  code, name: "turtle", figure: "turtle", x: 0, y: 0, direction: 0, size: 100, step: 1, variables: (:), monitors: auto, start: none, steps: (),
+  still: auto, seed: auto, speed: auto, position: false, height: 330pt, stage-width: auto, gutter: 18pt, max-scale: 160%, unsupported: "error",
+) = {
+  let figuren = (hauptfigur(none, figure, x, y, direction, size, true),)
+  aufbau(
+    quelltext(code), () => jwinf-nutzlast(code, none, (:), step, figuren, variables, monitors), figuren,
+    (z, last, b) => standbild(faerbe(z, "turtle"), last, figuren, b, luma(70%), lage: lagetext(position, "de")),
+    language: "de", name: name, start: start, steps: steps, still: still, seed: seed, speed: speed, lage: position,
     height: height, stage-width: stage-width, gutter: gutter, max-scale: max-scale, unsupported: unsupported,
   )
 }

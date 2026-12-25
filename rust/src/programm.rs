@@ -7,6 +7,11 @@ use crate::json::J;
 #[path = "makecode.rs"]
 mod makecode;
 pub use makecode::FUEHLER;
+#[path = "jwinf.rs"]
+mod jwinf;
+#[path = "nepo.rs"]
+mod nepo;
+use crate::feld::{Feld, Sinn, Zug};
 
 #[derive(Clone, Debug)]
 pub enum Wert {
@@ -54,6 +59,10 @@ pub enum Aus {
     Gedrueckt(String),
     Led(Box<Aus>, Box<Aus>),
     Rgb(Box<Aus>, Box<Aus>, Box<Aus>),
+    // Gitterwelt
+    Welt(Sinn),
+    /// Haelt jemand das Geraet gerade so?
+    Lage(String),
 }
 
 #[derive(Clone, Debug)]
@@ -124,7 +133,19 @@ pub enum Tu {
     Melodie(Vec<f64>, Aus, Spiele),
     Taktbeginn,
     Taktende(Aus),
+    /// Text immer als Laufschrift, Zeichen immer im Stand.
+    Lauftext(Aus),
+    Zeichen(Aus),
+    /// 25 Zeichen aus `#`, `.` und Ziffern, und wie lange, in Millisekunden.
+    BildText(Aus, f64),
+    // Gitterwelt
+    Robo(Zug),
+    Schreibe(Aus),
     // Steuerung
+    /// Zaehlt eine Variable bis zu einer Grenze. `Weiter` zaehlt sie hoch.
+    /// `davor`: hoert vor der Grenze auf statt mit ihr.
+    Zaehlt { v: usize, bis: Aus, um: Aus, davor: bool, ende: usize },
+    Weiter(usize),
     Fuer(usize, Aus, usize),
     /// Wie `Zurueck`, aber das Bild ist in jedem Fall fertig.
     ZurueckBild(usize),
@@ -193,7 +214,18 @@ pub struct Programm {
     pub knoepfe: Vec<String>,
     pub gesten: Vec<String>,
     pub fuehler: Vec<String>,
-    pub fuehlerwerte: [f64; 6],
+    pub fuehlerwerte: [f64; 7],
+    /// Knoepfe werden abgefragt und nicht nur gemeldet: Dann zaehlt, wie lange
+    /// sie unten sind.
+    pub abfrage: bool,
+    pub nepo: bool,
+    pub microbit: bool,
+    /// Bloecke vom Jugendwettbewerb: mit Feld ein Roboter, sonst die Schildkroete.
+    pub jwinf: bool,
+    pub feld: Option<Feld>,
+    pub tasche: bool,
+    /// Buehneneinheiten je Schritt der Schildkroete.
+    pub schritt: f64,
 }
 
 fn klein(s: &str) -> String { s.trim().to_lowercase() }
@@ -227,6 +259,12 @@ struct Bauer<'a> {
     gelesen: Vec<(usize, usize, u32)>,
     zeile: u32,
     quelle: &'a J,
+    /// Bezeichnungen einer Aufgabe und welcher Block damit gemeint ist.
+    befehle: Vec<(String, String)>,
+    /// Bis hierher gezaehlte Bloecke, wo der Baum keine Nummern hat.
+    gezaehlt: u32,
+    /// Variablen, die von selbst nicht angezeigt werden.
+    stumm: Vec<usize>,
 }
 
 /// Einen Block so aufschreiben, wie er im Quelltext stehen koennte.
@@ -348,6 +386,9 @@ impl Bauer<'_> {
     fn ausdruck(&mut self, b: &J) -> Aus {
         let id = b.get("id").str();
         let e = eingaben(b);
+        if self.p.jwinf {
+            if let Some(a) = self.jw_ausdruck(b, &e) { return a; }
+        }
         if self.p.geraet {
             if let Some(a) = self.mc_ausdruck(b, id, &e) { return a; }
         }
@@ -487,6 +528,7 @@ impl Bauer<'_> {
     }
 
     fn anweisung(&mut self, b: &J) {
+        if self.p.jwinf { return self.jw_anweisung(b); }
         if self.p.geraet { return self.mc_anweisung(b); }
         self.zeile = b.get("line").zahl(0.0) as u32;
         let e = eingaben(b);
@@ -719,9 +761,18 @@ pub fn baue(q: &J) -> Programm {
     let mut b = Bauer {
         p: Programm::default(), figur: 0,
         namen: figuren.iter().map(|f| f.get("name").str().to_string()).collect(),
-        procs: vec![], params: vec![], gesetzt: vec![], gelesen: vec![], zeile: 0, quelle: q,
+        procs: vec![], params: vec![], gesetzt: vec![], gelesen: vec![], zeile: 0, quelle: q, gezaehlt: 0, stumm: vec![],
+        befehle: q.get("befehle").objekt().iter().map(|(k, v)| (klein(k).split_whitespace().collect::<Vec<_>>().join(" "), v.str().into())).collect(),
     };
+    b.p.jwinf = q.get("jwinf").bool(false);
+    b.p.schritt = q.get("schritt").zahl(1.0);
+    if !q.get("feld").ist_null() {
+        let z: Vec<String> = q.get("feld").liste().iter().map(|z| z.str().into()).collect();
+        b.p.feld = Some(Feld::lies(&z).unwrap_or_else(|(art, t)| { b.klage(art, t); Feld { b: 1, h: 1, zellen: vec![Default::default()], ..Default::default() } }));
+    }
     b.p.geraet = q.get("geraet").bool(false);
+    b.p.nepo = q.get("nepo").bool(false);
+    b.p.microbit = q.get("microbit").bool(false);
     for (i, n) in FUEHLER.iter().enumerate() { b.p.fuehlerwerte[i] = q.get("fuehler").get(n).zahl(0.0); }
     for f in figuren {
         b.p.figuren.push(FigurDef {
@@ -744,7 +795,7 @@ pub fn baue(q: &J) -> Programm {
     }
     for (i, f) in figuren.iter().enumerate() {
         b.figur = i;
-        if b.p.geraet { b.mc_programm(f.get("baum").liste()) } else { b.figur(f.get("baum").liste()) }
+        if b.p.jwinf { b.jw_programm(f.get("baum").liste()) } else if b.p.nepo { b.np_programm(f.get("baum").liste()) } else if b.p.geraet { b.mc_programm(f.get("baum").liste()) } else { b.figur(f.get("baum").liste()) }
     }
     // Eine Variable, die niemand setzt, ist meist ein vertippter Block: Blockst
     // liest jeden unbekannten runden Block als Variablennamen.
@@ -760,7 +811,7 @@ pub fn baue(q: &J) -> Programm {
     }
     let anzeige = b.quelle.get("anzeige");
     for (i, v) in b.p.variablen.iter_mut().enumerate() {
-        v.2 = if anzeige.ist_null() { b.gesetzt[i] } else { anzeige.liste().iter().any(|a| a.str() == v.0) };
+        v.2 = if anzeige.ist_null() { b.gesetzt[i] && !b.stumm.contains(&i) } else { anzeige.liste().iter().any(|a| a.str() == v.0) };
     }
     for a in anzeige.liste() {
         if !b.p.variablen.iter().any(|v| v.0 == a.str()) {
@@ -769,6 +820,8 @@ pub fn baue(q: &J) -> Programm {
             b.klage("anzeige", a.str().into());
         }
     }
+    let kopf = b.p.tasche || b.p.variablen.iter().any(|v| v.2);
+    if let Some(f) = &mut b.p.feld { f.kopf = kopf; }
     b.p.fehler.sort_by_key(|f| (f.figur, f.zeile));
     b.p
 }

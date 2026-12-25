@@ -25,7 +25,8 @@
   (daten: daten, art: art, breite: width, rund: round, name: name)
 }
 
-/// The built-in costumes: `arrow`, `beetle`, `beetle2`, `ball`, `paddle`, `box`.
+/// The built-in costumes: `arrow`, `beetle`, `beetle2`, `ball`, `paddle`, `box`,
+/// `turtle`.
 #let costumes = (
   arrow: costume(name: "arrow", width: 36, svg(36, 30,
     "<path d=\"M3 3 L34 15 L3 27 L10 15 Z\" fill=\"#2f6db5\" stroke=\"#173a63\" stroke-width=\"2\" stroke-linejoin=\"round\"/>")),
@@ -44,6 +45,12 @@
     "<circle cx=\"14\" cy=\"14\" r=\"12.6\" fill=\"#d9822b\" stroke=\"#8a4d12\" stroke-width=\"2\"/>")),
   paddle: costume(name: "paddle", width: 84, svg(84, 14,
     "<rect x=\"1\" y=\"1\" width=\"82\" height=\"12\" rx=\"5\" fill=\"#3f5873\" stroke=\"#22364a\" stroke-width=\"2\"/>")),
+  turtle: costume(name: "turtle", width: 40, svg(40, 32,
+    "<g fill=\"#6d9a4c\" stroke=\"#33502a\" stroke-width=\"1.6\"><ellipse cx=\"34\" cy=\"16\" rx=\"5\" ry=\"4.2\"/>"
+      + "<ellipse cx=\"26\" cy=\"5\" rx=\"5\" ry=\"3\" transform=\"rotate(-35 26 5)\"/><ellipse cx=\"26\" cy=\"27\" rx=\"5\" ry=\"3\" transform=\"rotate(35 26 27)\"/>"
+      + "<ellipse cx=\"8\" cy=\"6.5\" rx=\"4.4\" ry=\"2.8\" transform=\"rotate(35 8 6.5)\"/><ellipse cx=\"8\" cy=\"25.5\" rx=\"4.4\" ry=\"2.8\" transform=\"rotate(-35 8 25.5)\"/></g>"
+      + "<ellipse cx=\"17\" cy=\"16\" rx=\"13.5\" ry=\"11\" fill=\"#8a7a45\" stroke=\"#4d4220\" stroke-width=\"1.8\"/>"
+      + "<path d=\"M12 10.5H22L26 16 22 21.5H12L8 16Z\" fill=\"#a7965c\" stroke=\"#4d4220\" stroke-width=\"1.4\"/>")),
   box: costume(name: "box", width: 36, svg(36, 36,
     "<rect x=\"1.5\" y=\"1.5\" width=\"33\" height=\"33\" rx=\"3\" fill=\"#8b6fb0\" stroke=\"#54407a\" stroke-width=\"2\"/>")),
 )

@@ -11,6 +11,7 @@
 //! die Skripte im selben Bild weiter.
 
 use crate::bilder::SCHRIFT;
+use crate::feld::{Feld, KISTE, ROBO};
 use crate::json::{schreib_liste, schreib_text, schreib_zahl};
 use crate::programm::*;
 
@@ -47,6 +48,8 @@ enum Warten {
     /// Die Matrix gehoert bis dahin diesem Faden.
     Matrix(u32),
     Laufschrift { spalten: Vec<u8>, ab: u32, je: f64 },
+    /// Zeichen nacheinander im Stand; das letzte bleibt.
+    Zeichen { spalten: Vec<u8>, ab: u32 },
     Klang(u32),
 }
 
@@ -59,7 +62,9 @@ struct Geraet {
     rgb_hell: f64,
     /// Toene mit Dauer in Bildern, Beginn, von vorn?
     ton: Option<(Vec<(f64, u32)>, u32, bool)>,
-    fuehler: [f64; 6],
+    fuehler: [f64; 7],
+    /// Die letzte Bewegung und bis wann sie gilt.
+    lage: Option<(String, u32)>,
     /// A und B zugleich gehalten; danach zaehlt keiner mehr einzeln.
     beide: bool,
     beide_los: bool,
@@ -152,6 +157,9 @@ pub struct Maschine {
     pub bloecke: u32,
     blasen: u32,
     g: Geraet,
+    pub f: Option<Feld>,
+    /// Von Hand angehalten: Dann gibt es kein Ergebnis.
+    gehalten: bool,
 }
 
 fn sauber(z: f64) -> f64 {
@@ -310,7 +318,7 @@ impl Maschine {
             naechster: 1, n: 0, bild: 0, im_bild: false, dran: 0, runde: 0, tat: false, neu_malen: false,
             im_bild_bloecke: 0, uhr_ab: 0, frage: None, antwort: String::new(), unten: vec![],
             maus: (0.0, 0.0, false), wuerfel: 1, meldung: None, schritt: 0, bloecke: 0, blasen: 0,
-            g: Geraet::default(),
+            g: Geraet::default(), f: None, gehalten: false,
         };
         m.zurueck(1);
         m
@@ -336,6 +344,17 @@ impl Maschine {
         self.maus = (0.0, 0.0, false);
         self.wuerfel = saat;
         self.g = Geraet { hell: 255, rgb_hell: 100.0, fuehler: self.p.fuehlerwerte, schlange: vec![0; self.p.skripte.len()], ..Default::default() };
+        self.f = self.p.feld.clone();
+        self.gehalten = false;
+        if self.p.jwinf {
+            for f in &mut self.figuren { (f.stift, f.hsv, f.dicke) = (true, [0.0, 0.0, 0.0], 3.0); }
+        }
+    }
+    /// Was aus der Aufgabe geworden ist, sobald das Programm aus ist.
+    fn ergebnis(&self) -> Option<(&'static str, u32)> {
+        let f = self.f.as_ref()?;
+        if let Some(a) = f.aus { return Some((a, 0)); }
+        if self.n == 0 || self.gehalten || self.meldung.is_some() || self.lebt() { None } else { f.ergebnis() }
     }
 
     pub fn flagge(&mut self, saat: u64) {
@@ -389,6 +408,7 @@ impl Maschine {
         for f in &mut self.figuren { f.blase = None; }
         self.frage = None;
         self.g.ton = None;
+        self.gehalten = true;
         self.g.schlange.fill(0);
     }
 
@@ -409,7 +429,7 @@ impl Maschine {
             self.wecke(|s| s.start == start, false);
         }
     }
-    pub fn geste(&mut self, t: &str) { self.ereignis(Kopf::Geste(t.into())); }
+    pub fn geste(&mut self, t: &str) { self.g.lage = Some((t.into(), self.bild + 30)); self.ereignis(Kopf::Geste(t.into())); }
     pub fn fuehle(&mut self, i: usize, z: f64) { if let Some(f) = self.g.fuehler.get_mut(i) { *f = z; } }
 
     /// Ein Knopf loest wie am Geraet beim Loslassen aus.
@@ -636,6 +656,8 @@ impl Maschine {
                 let k = [z!(x), z!(y), z!(w)].map(|k| k.clamp(0.0, 255.0).floor());
                 Zahl(k[0] * 65536.0 + k[1] * 256.0 + k[2])
             }
+            Aus::Lage(t) => Wahr(self.g.lage.as_ref().is_some_and(|l| l.0 == *t && self.bild < l.1)),
+            Aus::Welt(s) => match self.f.as_mut().map(|f| f.sinn(*s)) { Some(Ok(z)) => Zahl(z), Some(Err(b)) => Wahr(b), None => Zahl(0.0) },
             Aus::AbstandFigur(o) => { let (f, o) = (&self.figuren[i], &self.figuren[*o]); Zahl((f.x - o.x).hypot(f.y - o.y)) }
         }
     }
@@ -720,6 +742,12 @@ impl Maschine {
                 if o >= spalten.len() + 4 { return Some(Nach::Wartet); }
                 true
             }
+            Warten::Zeichen { spalten, ab } => {
+                let o = (bild - ab) as usize / 12 * 6;
+                if o >= spalten.len() { return Some(Nach::Wartet); }
+                for x in 0..25 { self.g.led[x] = if spalten[o + x % 5] >> (x / 5) & 1 == 1 { 255 } else { 0 }; }
+                true
+            }
             Warten::Frage(nr) => self.frage.as_ref().is_some_and(|f| f.0 == *nr),
             Warten::Skripte(l) => self.faeden.iter().any(|f| !f.fertig && l.contains(&f.nr)),
         };
@@ -734,7 +762,12 @@ impl Maschine {
             self.faeden[r].pc = pc + 1;
             self.im_bild_bloecke += 1;
             if op.zeile > 0 { self.faeden[r].zeile = op.zeile; }
-            let ab = self.tue(&op, i, r, pc);
+            let mut ab = self.tue(&op, i, r, pc);
+            // Der Roboter ist gescheitert: Hier endet alles.
+            if self.f.as_ref().is_some_and(|f| f.aus.is_some()) {
+                for f in &mut self.faeden { f.fertig = true; }
+                ab = true;
+            }
             if self.faeden.get(r).is_none_or(|f| f.fertig) || ab { self.dran += 1; }
             if op.zeile > 0 {
                 // Eine Bedingung, die noch nicht gilt, ist Warten und keine Tat.
@@ -756,7 +789,7 @@ impl Maschine {
     /// Zeigt gerade ein anderes Skript etwas auf der Matrix?
     fn matrix_belegt(&self, r: usize) -> bool {
         self.faeden.iter().enumerate().any(|(k, f)| k != r && !f.fertig
-            && matches!(f.warten, Warten::Matrix(_) | Warten::Laufschrift { .. }))
+            && matches!(f.warten, Warten::Matrix(_) | Warten::Laufschrift { .. } | Warten::Zeichen { .. }))
     }
 
     /// Einen Befehl ausfuehren. Wahr: Der Faden gibt fuer dieses Bild ab.
@@ -861,6 +894,25 @@ impl Maschine {
                 }
                 return true;
             }
+            Tu::Lauftext(a) => {
+                let t = self.rechne(a, i, r).anzeige();
+                self.g.led = [0; 25];
+                self.faeden[r].warten = Warten::Laufschrift { spalten: spalten(&t), ab: self.bild, je: 0.12 * BILDER };
+                return true;
+            }
+            Tu::Zeichen(a) => {
+                let t = self.rechne(a, i, r).anzeige();
+                self.faeden[r].warten = Warten::Zeichen { spalten: spalten(&t), ab: self.bild };
+                return true;
+            }
+            Tu::BildText(a, d) => {
+                let t = self.rechne(a, i, r).text();
+                self.g.led = [0; 25];
+                for (l, c) in self.g.led.iter_mut().zip(t.chars()) {
+                    *l = match c { '#' => 255, '1'..='9' => ((c as u32 - 48) * 255 / 9) as u8, _ => 0 };
+                }
+                if *d > 0.0 { self.faeden[r].warten = Warten::Matrix(self.bild + Self::bilder(d / 1000.0)); return true; }
+            }
             Tu::Bild(m, d) => {
                 for x in 0..25 { self.g.led[x] = if m >> (24 - x) & 1 == 1 { 255 } else { 0 }; }
                 let d = z!(d) / 1000.0;
@@ -914,6 +966,24 @@ impl Maschine {
                 self.runde_zaehlen(r, pc, op.zeile, z <= g, (g + 1.0).clamp(0.0, 1e9) as u32);
             }
             Tu::ZurueckBild(kopf) => { self.faeden[r].pc = *kopf; self.neu_malen = true; return true; }
+            Tu::Robo(z) => { if let Some(f) = &mut self.f { f.tue(*z); } self.neu_malen = true; }
+            Tu::Schreibe(a) => { let z = z!(a); if let Some(f) = self.f.as_mut().filter(|f| f.aus.is_none()) { f.schreibe(z); } }
+            Tu::Zaehlt { v, bis, um, davor, ende } => {
+                let (z, bis, um) = (self.werte[*v].zahl(), z!(bis), z!(um));
+                let f = &mut self.faeden[r];
+                if f.schleifen.last().is_none_or(|s| s.0 != pc) { f.zaehler.push(if *davor { um } else if z <= bis { um.abs() } else { -um.abs() }); }
+                let um = *f.zaehler.last().unwrap();
+                // Ohne Schrittweite kaeme sie nie an.
+                let weiter = if *davor { z < bis } else { um != 0.0 && if um > 0.0 { z <= bis } else { z >= bis } };
+                if !weiter { f.zaehler.pop(); f.pc = *ende; }
+                let rest = (bis - z) / um;
+                let rest = if *davor { (rest - 1e-9).ceil() } else { (rest + 1e-9).floor() + 1.0 };
+                self.runde_zaehlen(r, pc, op.zeile, weiter, if weiter && rest.is_finite() { rest.clamp(0.0, 1e9) as u32 } else { 0 });
+            }
+            Tu::Weiter(v) => {
+                let um = self.faeden[r].zaehler.last().copied().unwrap_or(1.0);
+                self.werte[*v] = Wert::Zahl(sauber(self.werte[*v].zahl() + um));
+            }
             Tu::UhrNull => self.uhr_ab = self.bild,
             Tu::StiftLoeschen => { self.spur.clear(); self.epoche += 1; self.neu_malen = true; }
             Tu::Abdruck => {
@@ -1018,7 +1088,7 @@ impl Maschine {
     }
     /// Gleitet die gezeigte Figur gerade?
     pub fn gleitet(&self) -> bool {
-        self.faeden.iter().any(|f| f.figur == 0 && !f.fertig && matches!(f.warten, Warten::Gleiten { .. } | Warten::Laufschrift { .. } | Warten::Klang(_)))
+        self.faeden.iter().any(|f| f.figur == 0 && !f.fertig && matches!(f.warten, Warten::Gleiten { .. } | Warten::Laufschrift { .. } | Warten::Zeichen { .. } | Warten::Klang(_)))
     }
 
     // ── Zustand fuer die Buehne ──────────────────────────────────────────────
@@ -1060,6 +1130,21 @@ impl Maschine {
             o.push_str(",\"ton\":"); schreib_zahl(&mut o, self.hertz());
             o.push_str(",\"fuehler\":"); schreib_liste(&mut o, &g.fuehler, |o, z| schreib_zahl(o, *z));
             o.push_str(",\"unten\":"); schreib_liste(&mut o, &self.unten, |o, u| schreib_text(o, &u.0));
+            o.push('}');
+        }
+        if let Some(f) = &self.f {
+            let (x, y, c) = f.lage();
+            o.push_str(",\"welt\":{\"lage\":"); schreib_liste(&mut o, &[x, y, c], |o, z| schreib_zahl(o, *z));
+            let r = f.robo();
+            o.push_str(",\"robo\":"); schreib_liste(&mut o, &[r.0, r.1, f.blick as f64], |o, z| schreib_zahl(o, *z));
+            o.push_str(&format!(",\"tasche\":{},\"da\":{},\"kisten\":", f.tasche, self.p.tasche));
+            schreib_liste(&mut o, &f.kisten, |o, k| o.push_str(&format!("[{},{}]", k.0, k.1)));
+            if let Some((a, n)) = self.ergebnis() { o.push_str(&format!(",\"ergebnis\":\"{a}\",\"rest\":{n},\"gescheitert\":{}", f.aus.is_some())); }
+            if ganz { o.push_str(",\"svg\":"); schreib_text(&mut o, &f.svg()); } else {
+                o.push_str(",\"boden\":"); schreib_text(&mut o, &f.boden());
+                o.push_str(",\"kiste\":"); schreib_text(&mut o, KISTE);
+                o.push_str(",\"figur\":"); schreib_text(&mut o, ROBO);
+            }
             o.push('}');
         }
         o.push_str(",\"variablen\":");

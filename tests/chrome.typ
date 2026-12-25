@@ -126,3 +126,43 @@ beim Start
   ende
 ende
 ```)
+
+== Roboter
+#robot-stage(start: 2, field: ">.oZ#", ```
+gehe
+gehe
+hebe Murmel auf
+gehe
+gehe
+```)
+
+== Schildkroete Block für Block
+#turtle-stage(steps: ((2, "step"), (3, "step"), (4, "step")), ```
+wiederhole (4) mal:
+  gehe (50) Schritte
+  drehe um (90)° nach rechts ↻
+ende
+```)
+
+== microbit
+#microbit-stage(language: "de", ```
+wenn Logo [gedrückt v]
+  ändere [n v] um (1)
+ende
+dauerhaft
+  setze [w v] auf (Kompassausrichtung (°))
+ende
+```)
+
+== Roberta
+#roberta-stage(speed: "medium", ```
+Start
+  Variable n : Zahl ← 0
+Wiederhole unendlich oft
+  wenn Taste A gedrückt?
+    erhöhe n um 1
+  sonst
+    Lösche Bildschirm
+  Ende
+Ende
+```)

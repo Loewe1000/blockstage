@@ -3,6 +3,7 @@
 //! den Funktionen `b_…` aus.
 
 mod bilder;
+mod feld;
 mod json;
 mod maschine;
 mod programm;
@@ -25,7 +26,7 @@ fn pruefe(q: &J) -> String {
         o.push_str(&format!(",\"{n}\":"));
         schreib_liste(&mut o, l, |o, t| schreib_text(o, t));
     }
-    o.push_str(&format!(",\"maus\":{},\"fragt\":{},\"lose\":{}}}", p.maus, p.fragt, p.lose));
+    o.push_str(&format!(",\"maus\":{},\"fragt\":{},\"lose\":{},\"abfrage\":{}}}", p.maus, p.fragt, p.lose, p.abfrage));
     o
 }
 
@@ -40,10 +41,14 @@ fn standbild(q: &J) -> String {
         let mut b = 0;
         m.flagge(saat);
         let mut druecke = q.get("druecke").liste().iter().peekable();
+        let mut oben: Vec<(u32, String)> = vec![];
         loop {
+            while let Some(i) = oben.iter().position(|o| o.0 <= m.bild) { let o = oben.remove(i); m.taste(&o.1, false); }
             while let Some(d) = druecke.next_if(|d| d.liste()[0].zahl(0.0) as u32 <= m.bild) {
                 let d = d.liste();
                 match d[1].str() {
+                    // Wer Knoepfe abfragt, braucht sie eine Weile unten.
+                    "t" if m.p.abfrage => { m.taste(d[2].str(), true); oben.push((m.bild + 6, d[2].str().to_string())); }
                     "t" => { m.taste(d[2].str(), true); m.taste(d[2].str(), false); }
                     "g" => m.geste(d[2].str()),
                     _ => m.fuehle(d[2].zahl(0.0) as usize, d[3].zahl(0.0)),
@@ -56,7 +61,7 @@ fn standbild(q: &J) -> String {
             match m.mikro() {
                 Nach::Block => b += 1,
                 // Auf eine spaetere Eingabe wartet auch, wer gerade ruht.
-                Nach::Ruhe if druecke.peek().is_some() && m.bild < bilder => {}
+                Nach::Ruhe if (druecke.peek().is_some() || !oben.is_empty()) && m.bild < bilder => {}
                 Nach::Ruhe => return true,
                 Nach::Bild if m.bild >= bilder => return false,
                 _ => {}
@@ -69,7 +74,7 @@ fn standbild(q: &J) -> String {
     } else if !bis.get("sekunden").ist_null() {
         let b = (bis.get("sekunden").zahl(0.0) * maschine::BILDER).round() as u32;
         if b == 0 { m.zurueck(saat) } else { lauf(&mut m, b, u64::MAX); }
-    } else if !lauf(&mut m, 1800, u64::MAX) && m.frage.is_none() {
+    } else if !{ let b = if m.p.jwinf { 20000 } else { 1800 }; lauf(&mut m, b, u64::MAX) } && m.frage.is_none() {
         lauf(&mut m, 120, u64::MAX);
     }
     m.zustand(0, 0, true)

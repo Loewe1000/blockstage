@@ -6,19 +6,19 @@ use super::*;
 use crate::bilder::SYMBOLE;
 
 /// Die Fuehler, in der Reihenfolge, in der die Maschine sie zaehlt.
-pub const FUEHLER: [&str; 6] = ["temperature", "light", "sound", "x", "y", "z"];
+pub const FUEHLER: [&str; 7] = ["temperature", "light", "sound", "x", "y", "z", "compass"];
 
 fn enthaelt(s: &str, l: &[&str]) -> bool { l.iter().any(|x| s.contains(x)) }
 
 /// Was der Editor als Symbol anbietet, auf den Namen in `SYMBOLE`.
-fn symbol(s: &str) -> Option<u32> {
+pub(super) fn symbol(s: &str) -> Option<u32> {
     let k = klein(s);
     let n = match k.as_str() {
         "herz" | "heart" => "heart",
         "kleines herz" | "small heart" => "smallheart",
         "ja" | "häkchen" | "yes" => "yes",
         "nein" | "no" => "no",
-        "glücklich" | "fröhlich" | "happy" => "happy",
+        "glücklich" | "fröhlich" | "lächeln" | "happy" => "happy",
         "traurig" | "sad" => "sad",
         "verwirrt" | "durcheinander" | "confused" => "confused",
         "wütend" | "böse" | "angry" => "angry",
@@ -104,7 +104,7 @@ fn zahl(z: f64) -> Box<Aus> { Box::new(Aus::Fest(Wert::Zahl(z))) }
 fn sekunden(ms: Aus) -> Aus { Aus::Bin(Rechne::Durch, Box::new(ms), zahl(1000.0)) }
 
 impl Bauer<'_> {
-    fn merke(l: &mut Vec<String>, t: &str) { if !l.iter().any(|x| x == t) { l.push(t.into()); } }
+    pub(super) fn merke(l: &mut Vec<String>, t: &str) { if !l.iter().any(|x| x == t) { l.push(t.into()); } }
 
     fn mc_knopf(&mut self, e: Option<&&J>) -> String {
         let w = self.wahl(e);
@@ -117,11 +117,11 @@ impl Bauer<'_> {
     fn mc_pin(&mut self, e: Option<&&J>) -> String {
         let w = self.wahl(e);
         let k = klein(&w);
-        if !matches!(k.as_str(), "p0" | "p1" | "p2" | "p3") { self.klage("knopf", w); }
+        if !matches!(k.as_str(), "p0" | "p1" | "p2" | "p3") || self.p.microbit && k == "p3" { self.klage("knopf", w); }
         Self::merke(&mut self.p.knoepfe, &k);
         k
     }
-    fn mc_farbe(&mut self, e: Option<&&J>) -> Aus {
+    pub(super) fn mc_farbe(&mut self, e: Option<&&J>) -> Aus {
         if let Some(e) = e {
             if e.get("nested").ist_null() && e.get("shape").str() != "color" {
                 let v = e.get("value").str();
@@ -176,8 +176,14 @@ impl Bauer<'_> {
             "variable_to_text" => Aus::Bin(Rechne::Verbinde, a!(0), Box::new(fest_text(""))),
             "core_rgb" => Aus::Rgb(a!(0), a!(1), a!(2)),
             "device_point" => Aus::Led(a!(0), a!(1)),
-            "device_get_button2" => Aus::Gedrueckt(self.mc_knopf(e.first())),
-            "device_pin_is_pressed" => Aus::Gedrueckt(self.mc_pin(e.first())),
+            "device_get_button2" => { self.p.abfrage = true; Aus::Gedrueckt(self.mc_knopf(e.first())) }
+            "device_pin_is_pressed" => { self.p.abfrage = true; Aus::Gedrueckt(self.mc_pin(e.first())) }
+            "input_logo_is_pressed" if self.p.microbit => {
+                self.p.abfrage = true;
+                Self::merke(&mut self.p.knoepfe, "logo");
+                Aus::Gedrueckt("logo".into())
+            }
+            "device_heading" => self.mc_fuehler(6),
             "device_get_running_time" | "control_running_time" =>
                 Aus::Fkt(Fkt::Runde, Box::new(Aus::Bin(Rechne::Mal, Box::new(Aus::Stoppuhr), zahl(1000.0)))),
             "device_temperature" => self.mc_fuehler(0),
@@ -334,6 +340,12 @@ impl Bauer<'_> {
                 "device_forever" | "every_interval" => Kopf::Dauer,
                 "device_button_event" => Kopf::Druck(self.mc_knopf(e.first())),
                 "device_pin_event" => Kopf::Druck(self.mc_pin(e.first())),
+                "input_logo_event" if self.p.microbit => {
+                    let w = self.wahl(e.first());
+                    if !matches!(klein(&w).as_str(), "gedrückt" | "pressed") { self.klage("logo", w); }
+                    Self::merke(&mut self.p.knoepfe, "logo");
+                    Kopf::Druck("logo".into())
+                }
                 "device_gesture_event" => {
                     let w = self.wahl(e.first());
                     let Some(g) = geste(&w) else { self.klage("geste", w); continue };

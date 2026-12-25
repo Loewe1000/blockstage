@@ -2,7 +2,8 @@
 
 Scratch-Programme, die auf der Folie laufen: links die Blöcke, gesetzt mit
 [blockst](https://github.com/Loewe1000/blockst), rechts eine Bühne, auf der dasselbe Programm läuft.
-Ebenso MakeCode-Programme auf einem gezeichneten Calliope mini.
+Ebenso MakeCode auf einem gezeichneten Calliope mini oder micro:bit, Open Roberta auf dem Calliope mini, und
+Roboter und Schildkröte mit den Blöcken des Jugendwettbewerbs Informatik.
 Für Decks mit [typstage](https://github.com/Loewe1000/typstage). Erster Prototyp.
 
 ```typ
@@ -29,7 +30,7 @@ Im HTML läuft das Programm ab Schritt 2. Im PDF und im Handout steht der Endzus
 `typst` ab 0.15 und das lokale typstage 0.6.0 genügen. Installiert wird nichts, der Paketpfad liegt in `build/`.
 
 ```bash
-bash scripts/beispiele.sh    # build/calliope.html, .pdf und -handout.pdf, ebenso informatik und ablauf
+bash scripts/beispiele.sh    # je Deck in examples/ .html, .pdf und -handout.pdf in build/
 bash scripts/pruefen.sh      # alle Prüfungen, braucht Node ab 21 und Chrome
 bash scripts/build.sh        # nur nach Änderungen in rust/, braucht rustup
 ```
@@ -45,6 +46,10 @@ Liegt typstage woanders, nennt `TYPSTAGE=/pfad/zu/0.6.0` den Ort.
 | `scratch-result(code, ..)` | Endzustand als Daten (Ort, Variablen, Spur), braucht `context` |
 | `calliope-stage(code, ..)` | MakeCode-Blöcke und Calliope mini auf der Folie |
 | `calliope-still`, `calliope-result` | dasselbe als Bild und als Daten (LEDs, RGB, Ton, Variablen) |
+| `microbit-stage`, `microbit-still`, `microbit-result` | MakeCode auf dem micro:bit |
+| `roberta-stage`, `roberta-still`, `roberta-result` | Open Roberta (NEPO) auf dem Calliope mini |
+| `robot-stage`, `robot-still`, `robot-result` | Roboter im Gitter, Blöcke des Jugendwettbewerbs |
+| `turtle-stage`, `turtle-still`, `turtle-result` | Schildkröte mit Stift, Blöcke des Jugendwettbewerbs |
 | `actor(name, code: .., figure: .., x: .., y: ..)` | weitere Figur mit eigenem Programm |
 | `costume(read("schiff.svg"), width: 48)` | eigenes Kostüm aus SVG, PNG, JPEG, GIF oder WebP |
 
@@ -53,7 +58,7 @@ Wichtige Angaben für `scratch-stage`:
 | Angabe | Bedeutung |
 |---|---|
 | `language` | Sprache der Blöcke, `"de"` und `"en"` sind geprüft |
-| `figure`, `figure-name`, `x`, `y`, `direction`, `size` | Hauptfigur; eingebaut sind `arrow`, `beetle`, `beetle2`, `ball`, `paddle`, `box` |
+| `figure`, `figure-name`, `x`, `y`, `direction`, `size` | Hauptfigur; eingebaut sind `arrow`, `beetle`, `beetle2`, `ball`, `paddle`, `box`, `turtle` |
 | `start` | Folienschritt, auf dem das Programm von selbst losläuft |
 | `steps` | weitere Aufträge, etwa `((2, "step"), (3, "resume"))`; auch `"start"`, `"stop"`, `"pause"` |
 | `still` | Bild auf Papier: `auto` (Ende, bei endlosen Programmen nach 4 s), Sekunden oder `(blocks: 12)` |
@@ -114,6 +119,88 @@ Der Text ist der von Blocksts `makecode`. Start, Tempo, Einzelschritt, `still`, 
   Calliope mini 3.
 - Umlaute erscheinen in der Laufschrift als Fragezeichen, weil die Schrift des Geräts sie nicht enthält.
 
+## micro:bit
+
+`microbit-stage` nimmt denselben Text wie `calliope-stage` und dieselben Angaben. Unterschiede:
+
+- Dazu kommt das berührbare Logo mit »wenn Logo [gedrückt v]« und »Logo ist gedrückt«; andere Arten der Berührung
+  nicht.
+- Es gibt P0 bis P2 und keine RGB-LEDs.
+- `sensors` kennt auch `compass` (0 bis 359), auf beiden Geräten.
+
+## Open Roberta
+
+```typ
+#roberta-stage(start: 2, ```
+Start
+Wiederhole unendlich oft
+  wenn Taste A gedrückt?
+    Zeige Bild Herz
+  sonst
+    Lösche Bildschirm
+  Ende
+Ende
+```)
+```
+
+Der Text ist der von Blocksts `nepo` für die Plattform `calliope`. `sensors`, `press` und alles Übrige sind wie beim
+Calliope, Licht und Lautstärke gehen aber von 0 bis 100 Prozent.
+
+- Die Einrückung zählt: Was in einer Schleife oder einem »wenn« steht, muss eingerückt sein. Sonst setzt Blockst es
+  darunter, und so läuft es auch.
+- Ein Programm fragt seine Tasten in der Schleife ab, statt auf ein Ereignis zu warten. Schaut die Klasse langsam
+  zu, bleibt ein kurzer Klick darum zwei Blöcke lang gedrückt. Ist das Programm angehalten, bleibt die Taste unten,
+  bis man sie noch einmal anklickt oder weiterlaufen lässt.
+- Geht: Bilder, Animation, Text und Zeichen, eine RGB-LED, Noten C4 bis H4, Tasten, Pins, Lage, Kompass, Lautstärke,
+  Licht, Temperatur, Beschleunigung, Zeitgeber, alle Schleifen, Warten, Variablen, Rechnen, Zufall.
+- Geht nicht: Funk, Listen, Grove-Sensoren, Funktionen, »sonst wenn«. Unbekannten Text meldet Blockst selbst, auf
+  Englisch und mit Zeilennummer.
+- Anzeigedauern und Notenlängen sind am echten Gerät nicht nachgemessen.
+
+## Roboter und Schildkröte
+
+```typ
+#robot-stage(start: 2, field: ```
+>..##
+##..Z
+```, ```
+Roboter-Programm
+gehe
+gehe
+drehe nach rechts
+gehe
+drehe nach links
+gehe
+gehe
+```)
+```
+
+`field` ist der Plan des Gitters, ein Zeichen je Feld:
+
+| Zeichen | Feld |
+|---|---|
+| `.` `#` | frei, Hindernis |
+| `>` `v` `<` `^` | Roboter mit Blickrichtung |
+| `Z` | Ziel |
+| `o` `B` | Objekt, Behälter dafür |
+| `K` `x` `*` | Kiste zum Schieben, Platz dafür, Kiste auf ihrem Platz |
+| `0` bis `9`, `T` | Zahl zum Lesen, leere Tafel zum Beschreiben |
+
+- **Wann ist es geschafft?** Das folgt aus dem Plan: Ziel erreicht, alle Objekte aufgehoben oder im Behälter, alle
+  Kisten auf ihrem Platz. Das Ergebnis steht am Ende unter dem Gitter. Läuft der Roboter gegen ein Hindernis oder
+  aus dem Gitter, hält das Programm an und die Bühne sagt, warum.
+- **Eigene Blocknamen:** Im Wettbewerb heißen Befehle je Aufgabe anders. »hebe … auf«, »sammle … ein«, »nimm …«,
+  »lege … ab« und »schiebe …« versteht die Bühne so. Für andere sagt `commands`, was sie tun, etwa
+  `commands: ("hüpfe weiter": "forward", "auf Muschel": "on-object")`. Blöcke, die Blockst nicht kennt, setzt es grau.
+- **Schildkröte:** Sie beginnt in der Mitte, schaut nach oben und hat den Stift unten. `step` ist die Länge eines
+  Schritts, die Bühne ist 480 breit und 360 hoch. `x`, `y`, `direction`, `figure`, `size` und `position` sind wie bei
+  Scratch.
+- Unterprogramme: `um [name v]` … `ende` beschreibt eins, `name ::funktionen` ruft es auf.
+- Schleifen mit Bedingung brauchen das Auswahlfeld: »wiederhole [solange v] <…>« oder »wiederhole [bis v] <…>«.
+- »mache« nicht mitschreiben, das setzt Blockst selbst.
+- Geht nicht: springen und Plattformen, Laser, Listen, Textblöcke, Eingabewert, Funktionen mit Rückgabe, »sonst
+  falls«. Die Blöcke gibt es nur auf Deutsch.
+
 ## Was geht und was nicht (Scratch)
 
 Geht: Bewegung, Drehen, Position, Rand und Abprallen, Stift und Stempel, sagen und denken, Kostüme, Größe,
@@ -136,7 +223,7 @@ Tippfehler melden sich beim Übersetzen mit Blocknummer und Begründung.
 
 ## Wie es gebaut ist
 
-Blockst liest den Text und gibt einen Baum heraus. Eine kleine Maschine in Rust (WASM, rund 200 KB) führt ihn
+Blockst liest den Text und gibt einen Baum heraus. Eine kleine Maschine in Rust (WASM, rund 300 KB) führt ihn
 aus: Typst ruft sie für das Standbild auf, der Browser für den Lauf. Papier und Folie können darum nicht
 verschieden rechnen. Schleifen geben je Durchlauf ein Bild ab, 30 je Sekunde, wie in Scratch.
 
@@ -154,8 +241,8 @@ Stand Dezember 2026:
 | leopard mit sb-edit | MIT | führt JavaScript-Klassen aus, die erst aus .sb3 übersetzt werden müssen |
 | Scratch als WASM | | in einer kurzen Suche nichts Brauchbares gefunden |
 
-Keine davon könnte beim Übersetzen in Typst das Standbild rechnen. Übernommen wurde kein fremder Code, beim
-Calliope nur Schrift und Symbole der LED-Matrix (siehe Lizenz).
+Keine davon könnte beim Übersetzen in Typst das Standbild rechnen. Übernommen wurde kein fremder Code, bei
+Calliope und micro:bit nur Schrift und Symbole der LED-Matrix (siehe Lizenz).
 
 `model` aus typstage taugt nicht als Bühne: Es bewegt feste Formen auf vorberechneten Wegen und kennt weder
 Eingaben noch Knöpfe. `embed` mit einem eigenen Rahmen kann beides.
@@ -169,7 +256,10 @@ Eingaben noch Knöpfe. `embed` mit einem eigenen Rahmen kann beides.
 3. Aufrufe eigener Blöcke ohne `call` erkennen, wenn die Definition im Text steht.
 4. Eine Definition als eigenes Skript setzen, auch wenn sie nicht vorn steht.
 5. Parameter im Rumpf rosa statt orange setzen.
-6. MakeCode: »ansonsten wenn«, »spiele Ton … für … Schlag« und »runde« erkennen; Ereignisblöcke mit Abstand setzen.
+6. Blockly und jwinf: »wiederhole solange <…>« ohne Auswahlfeld und »sonst falls« erkennen; »setze Farbe RGB (…)«;
+   Aufgabenblöcke wie »hebe Murmel auf« farbig statt grau setzen.
+7. Open Roberta: Nummern für die Blöcke im Baum wie bei den anderen Sprachen; dieselbe Alternativbeschreibung im Bild.
+8. MakeCode: »ansonsten wenn«, »spiele Ton … für … Schlag« und »runde« erkennen; Ereignisblöcke mit Abstand setzen.
 
 **typstage**
 1. Ein Rückweg vom Saal zum Pult für `bridge`-Rahmen.
@@ -188,5 +278,9 @@ MIT. Die Figuren sind eigens gezeichnet. Scratch ist eine Marke der Scratch Foun
 keiner Verbindung zu ihr.
 
 Schrift und Symbole der LED-Matrix stammen aus microbit-dal und pxt-calliope, beide MIT; die Texte stehen in
-`LICENSE-THIRD-PARTY`. Der Calliope ist eigens und vereinfacht gezeichnet. Calliope mini und MakeCode sind Marken
-der Calliope gGmbH und von Microsoft; auch zu ihnen besteht keine Verbindung.
+`LICENSE-THIRD-PARTY`. Beide Geräte sind eigens und vereinfacht gezeichnet, ohne ihre Logos. Calliope mini, micro:bit,
+MakeCode und Open Roberta gehören der Calliope gGmbH, der Micro:bit Educational Foundation, Microsoft und
+Fraunhofer; auch zu ihnen besteht keine Verbindung.
+
+Gitter, Roboter, Kisten und Schildkröte stammen nicht aus dem Jugendwettbewerb Informatik, und das Paket gehört
+nicht zu ihm. Die Aufgaben in `examples/jwinf.typ` sind selbst erfunden.

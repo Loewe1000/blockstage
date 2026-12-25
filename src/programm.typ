@@ -1,7 +1,7 @@
 // Vom Text zum Programm: Blockst liest, die Maschine prueft, und was nicht
 // laeuft, wird hier zu einer Meldung, mit der man etwas anfangen kann.
 
-#import "@preview/blockst:0.4.1": makecode-parse, scratch-parse
+#import "@preview/blockst:0.4.1": blockly-parse, makecode-parse, nepo-parse, scratch-parse
 #import "figuren.typ": actor
 
 #let maschine = plugin("../assets/maschine.wasm")
@@ -22,6 +22,7 @@
 
 /// Die Eingabe der Maschine. Braucht einen Kontext, der Bilder wegen.
 #let nutzlast(figuren, language, variables, monitors) = (
+  art: "scratch",
   figuren: figuren.map(f => (
     name: f.name, x: f.x, y: f.y, richtung: f.richtung, groesse: f.groesse, sichtbar: f.sichtbar, dreh: f.dreh,
     baum: if f.code == none { () } else { scratch-parse(quelltext(f.code), language: language) },
@@ -32,22 +33,85 @@
 )
 
 /// Was die Fuehler anzeigen, wenn niemand sie verstellt, und ihr Bereich.
-#let FUEHLER = (temperature: (21, -5, 50), light: (128, 0, 255), sound: (0, 0, 255), x: (0, -1023, 1023), y: (0, -1023, 1023), z: (-1023, -1023, 1023))
+#let FUEHLER = (temperature: (21, -5, 50), light: (128, 0, 255), sound: (0, 0, 255), x: (0, -1023, 1023), y: (0, -1023, 1023), z: (-1023, -1023, 1023), compass: (0, 0, 359))
+/// Open Roberta misst Licht und Lautstaerke in Prozent.
+#let fuehler-von(art) = FUEHLER + if art == "nepo" { (light: (50, 0, 100), sound: (0, 0, 100)) }
 
-/// Dasselbe fuer einen Calliope: ein Programm, keine Figuren.
-#let geraet-nutzlast(code, language, variables, monitors, sensors) = {
+/// Dasselbe fuer ein Geraet: ein Programm, keine Figuren. `art` ist "calliope"
+/// oder "microbit" (MakeCode) oder "nepo" (Open Roberta auf dem Calliope).
+#let geraet-nutzlast(code, language, variables, monitors, sensors, art: "calliope") = {
+  let FUEHLER = fuehler-von(art)
   for (n, w) in sensors {
     assert(n in FUEHLER and type(w) in (int, float), message:
       "blockstage: `sensors` sets " + FUEHLER.keys().join(", ") + " to a number, not " + repr(n) + ": " + repr(w) + ".")
   }
   (
-    geraet: true,
+    art: art, geraet: true, nepo: art == "nepo", microbit: art == "microbit",
     figuren: ((name: "Calliope", sichtbar: false, kostueme: (),
-      baum: makecode-parse(quelltext(code), language: language, profile: "makecode-calliope")),),
+      baum: if art == "nepo" { nepo-parse(quelltext(code), language: language) } else {
+        makecode-parse(quelltext(code), language: language, profile: if art == "microbit" { "makecode" } else { "makecode-calliope" }) }),),
     fuehler: FUEHLER.pairs().map(((n, w)) => (n, sensors.at(n, default: w.at(0)))).to-dict(),
     variablen: variables,
     anzeige: if monitors == auto { none } else if monitors == none { () } else { monitors },
   )
+}
+
+/// Was `commands` einem Block an Bedeutung geben kann.
+#let BEFEHLE = (
+  forward: "forward", back: "backwards", left: "left", right: "right", around: "turnAround",
+  east: "east", west: "west", north: "north", south: "south", pick: "withdrawObject", drop: "dropObject", push: "pushObject",
+  obstacle: "obstacleInFront", obstacle-east: "obstacleEast", obstacle-west: "obstacleWest", obstacle-north: "obstacleNorth",
+  obstacle-south: "obstacleSouth", box-ahead: "pushableInFront", on-object: "onObject", on-container: "onContainer",
+  on-goal: "onGoal", on-number: "onNumber", on-board: "onWritable", number: "readNumber",
+)
+
+/// Dasselbe fuer die Bloecke des Jugendwettbewerbs: mit `feld` ein Roboter,
+/// ohne die Schildkroete.
+#let jwinf-nutzlast(code, feld, commands, schritt, figuren, variables, monitors) = {
+  for (t, b) in commands {
+    assert(b in BEFEHLE, message: "blockstage: `commands` gives a block one of the meanings " + BEFEHLE.keys().join(", ")
+      + ", not " + repr(b) + " for \"" + t + "\".")
+  }
+  let feld = if feld != none {
+    let t = if type(feld) == array { feld } else { quelltext(feld).split("\n") }
+    t.map(z => z.trim()).filter(z => z != "")
+  }
+  let robo = feld != none
+  let q = quelltext(code)
+  (
+    art: if robo { "robot" } else { "turtle" }, jwinf: true, feld: feld, schritt: schritt,
+    befehle: commands.pairs().map(((t, b)) => (t, BEFEHLE.at(b))).to-dict(),
+    figuren: if robo { ((name: "Roboter", sichtbar: false, kostueme: (), baum: blockly-parse(q, profile: "jwinf")),) } else {
+      figuren.map(f => (name: f.name, x: f.x, y: f.y, richtung: f.richtung, groesse: f.groesse, sichtbar: f.sichtbar, dreh: f.dreh,
+        baum: blockly-parse(q, profile: "jwinf-turtle"),
+        kostueme: f.kostueme.map(k => (name: k.name, rund: k.rund) + mass(k))))
+    },
+    variablen: variables,
+    anzeige: if monitors == auto { none } else if monitors == none { () } else { monitors },
+  )
+}
+
+/// Wie eine Aufgabe des Roboters ausgegangen ist; bei Paaren gilt der zweite
+/// Satz ab zwei Stueck.
+#let ERGEBNIS = (
+  gitter: "Halt: Hier endet das Gitter.",
+  wand: "Halt: Da steht ein Hindernis.",
+  nichts: "Halt: Hier liegt nichts zum Aufheben.",
+  leer: "Halt: Der Roboter hat nichts zum Ablegen.",
+  keinekiste: "Halt: Vor dem Roboter steht keine Kiste.",
+  klemmt: "Halt: Die Kiste lässt sich nicht schieben.",
+  keinetafel: "Halt: Hier ist keine Tafel zum Beschreiben.",
+  keinezahl: "Halt: Auf diesem Feld steht keine Zahl.",
+  ziel: "Das Ziel ist noch nicht erreicht.",
+  liegt: ("Ein Objekt liegt noch da.", "{n} Objekte liegen noch da."),
+  daneben: ("Ein Objekt fehlt noch im Behälter.", "{n} Objekte fehlen noch im Behälter."),
+  tasche: ("Ein Objekt trägt der Roboter noch.", "{n} Objekte trägt der Roboter noch."),
+  platz: ("Eine Kiste steht noch nicht richtig.", "{n} Kisten stehen noch nicht richtig."),
+  geschafft: "Geschafft!",
+)
+#let ergebnissatz(w) = if "ergebnis" in w {
+  let s = ERGEBNIS.at(w.ergebnis)
+  if type(s) == array { s.at(calc.min(w.rest, 2) - 1).replace("{n}", str(w.rest)) } else { s }
 }
 
 #let saetze = (
@@ -109,9 +173,68 @@
     klang: t => "\"" + t + "\" cannot be played. Known is \"(melody [C D E F - - - -] at tempo (120) (bpm))\" with the notes C to B, C5 and -.",
   ),
 )
-#let satz(language, geraet: false) = {
+/// Was die anderen Arten davon noch unterscheidet.
+#let artsaetze = (
+  microbit: (
+    de: (
+      kopf: "Dieses Programm kann der micro:bit hier nicht ausführen.",
+      fehlt: t => "»" + t + "« kennt MakeCode, aber dieser micro:bit kann es nicht (noch nicht: Funk, Servos, Funktionen, Listen, abbrechen).",
+      knopf: t => "Einen Knopf oder Pin »" + t + "« gibt es hier nicht. Es gehen A, B, A+B und P0 bis P2.",
+      logo: t => "Beim Logo geht hier nur »gedrückt«, nicht »" + t + "«.",
+    ),
+    en: (
+      kopf: "The micro:bit here cannot run this program.",
+      fehlt: t => "\"" + t + "\" is a MakeCode block, but this micro:bit cannot run it (not yet: radio, servos, functions, lists, break).",
+      knopf: t => "There is no button or pin \"" + t + "\" here. Known are A, B, A+B and P0 to P2.",
+      logo: t => "The logo only knows \"pressed\" here, not \"" + t + "\".",
+    ),
+  ),
+  nepo: (
+    de: (
+      fehlt: t => "»" + t + "« kennt Open Roberta, aber dieser Calliope kann es nicht (noch nicht: Funk, Listen, Grove-Sensoren).",
+      leer: _ => "Hier fehlt ein Block in einem Steckplatz.",
+      variable: t => "»" + t + "« wird gelesen, aber nirgends angelegt. Entweder ist ein Block vertippt, oder unter »Start« fehlt »Variable " + t + " : Zahl ← 0«.",
+      knopf: t => "Eine Taste oder einen Pin »" + t + "« gibt es hier nicht. Es gehen A, B, A+B und 0 bis 3.",
+      geste: t => "Die Lage »" + t + "« gibt es hier nicht. Es gehen aufrecht, kopfüber, auf der Vorderseite, auf der Rückseite, geschüttelt und frei fallend.",
+      klang: t => "Den Ton »" + t + "« gibt es nicht. Es gehen C4 bis H4.",
+      doppelt: t => "»" + t + "« gibt es zweimal, ein Programm hat nur einen Anfang.",
+    ),
+    en: (
+      fehlt: t => "\"" + t + "\" is an Open Roberta block, but this Calliope cannot run it (not yet: radio, lists, Grove sensors).",
+      leer: _ => "A socket is missing its block here.",
+      variable: t => "\"" + t + "\" is read but never created. Either a block is misspelled, or the start block misses its declaration.",
+      klang: t => "There is no tone \"" + t + "\". Known are C4 to H4.",
+      doppelt: t => "There is more than one start block.",
+    ),
+  ),
+  robot: (de: (
+    kopf: "Dieses Programm kann der Roboter nicht ausführen.",
+    unbekannt: t => "»" + t + "« ist hier kein Befehl. Vertippt? Heißt er in der Aufgabe so, dann sagt `commands: (\"" + t + "\": \"pick\")`, was er tut.",
+    fuehler: t => "»" + t + "« ist hier keine Bedingung. Heißt sie in der Aufgabe so, dann sagt `commands: (\"" + t + "\": \"on-object\")`, was sie prüft.",
+    fehlt: t => "»" + t + "« kennt der Wettbewerb, aber dieser Roboter kann es nicht (noch nicht: springen, Plattformen, Laser, Listen, Texte, zurückgebende Funktionen).",
+    nurkroete: t => "»" + t + "« gehört der Schildkröte. Dafür gibt es `turtle-stage`.",
+    variable: t => "»" + t + "« wird gelesen, aber nirgends gesetzt. Entweder ist ein Block vertippt, oder es fehlt »setze [" + t + " v] auf (0)«.",
+    solange: t => "»" + t + "« braucht ein Auswahlfeld: »wiederhole [solange v] <…>« oder »wiederhole [bis v] <…>«.",
+    sonstwenn: t => "»" + t + "« kann Blockst nicht setzen. Stattdessen unter »sonst« ein neues »falls« beginnen.",
+    rgb: t => "»" + t + "« kann Blockst nicht setzen. Es geht »setze Farbe [#ff0000]«.",
+    start: t => "»" + t + "« gehört ganz an den Anfang und nur einmal.",
+    defort: t => "»" + t + "« gehört nicht in ein anderes Programm. Davor fehlt eine Leerzeile oder ein »ende«.",
+    feldmass: t => "`field` ist " + t + " Felder groß. Es gehen 1 bis 30 in jede Richtung.",
+    feldzeile: t => "Die Zeile »" + t + "« in `field` ist kürzer oder länger als die anderen.",
+    feldzeichen: t => "Das Zeichen »" + t + "« gibt es in `field` nicht. Es gehen . # > < ^ v Z o B K x * T und 0 bis 9.",
+    feldrobo: t => "In `field` steht genau ein Roboter, als > < ^ oder v. Hier sind es " + t + ".",
+  )),
+)
+#let artsaetze = artsaetze + (turtle: (de: artsaetze.robot.de + (
+  kopf: "Dieses Programm kann die Schildkröte nicht ausführen.",
+  unbekannt: t => "»" + t + "« ist kein Befehl der Schildkröte. Vertippt? Der Pfeil gehört zu »drehe um (90)° nach rechts ↻«, der Stift heißt »hebe Stift ab« und »setze Stift auf«.",
+  fuehler: t => "»" + t + "« ist hier keine Bedingung. Vertippt?",
+  fehlt: t => "»" + t + "« kennt der Wettbewerb, aber diese Schildkröte kann es nicht (noch nicht: Eingabewert, Listen, Texte, zurückgebende Funktionen).",
+  nurfeld: t => "»" + t + "« gehört dem Roboter. Dafür gibt es `robot-stage`.",
+)))
+#let satz(language, geraet: false, art: none) = {
   let k = if language.starts-with("de") { "de" } else { "en" }
-  saetze.at(k) + if geraet { geraetesaetze.at(k) }
+  saetze.at(k) + if geraet { geraetesaetze.at(k) } + if art in artsaetze { artsaetze.at(art).at(k, default: (:)) }
 }
 
 /// Pruefen und melden. Gibt zurueck, was die Buehne ueber das Programm wissen
@@ -120,7 +243,7 @@
   assert(unsupported in ("error", "skip"), message:
     "blockstage: `unsupported` is \"error\" or \"skip\", not " + repr(unsupported) + ".")
   let r = json(maschine.pruefen(bytes(json.encode(last))))
-  let s = satz(language, geraet: last.at("geraet", default: false))
+  let s = satz(language, geraet: last.at("geraet", default: false), art: last.art)
   let zeilen = r.fehler.map(f => {
     let wo = if f.zeile > 0 {
       (s.block)(f.zeile, if f.figur > 0 { last.figuren.at(f.figur).name }) + ": "
@@ -153,8 +276,8 @@
     (b, "w", FUEHLER.keys().position(k => k == n), w)
   } else {
     let k = lower(was).replace("+", "")
-    if k in ("shake", "left", "right", "front", "back") { (b, "g", k, 0) } else {
-      assert(k in ("a", "b", "ab", "p0", "p1", "p2", "p3"), message: "blockstage: `press` knows no button " + repr(was) + ".")
+    if k in ("shake", "left", "right", "front", "back", "up", "down", "facedown", "faceup", "fall") { (b, "g", k, 0) } else {
+      assert(k in ("a", "b", "ab", "p0", "p1", "p2", "p3", "logo"), message: "blockstage: `press` knows no button " + repr(was) + ".")
       (b, "t", k, 0)
     }
   }
@@ -184,21 +307,56 @@
   )
 }
 
-/// Run a MakeCode program for the Calliope mini at compile time.
+/// Run a program for the Calliope mini or the micro:bit at compile time:
+/// `calliope-result`, `microbit-result` and `roberta-result`.
 ///
 /// `press` is a list of inputs as pairs `(seconds, what)`, with a button
 /// (`"A"`, `"B"`, `"A+B"`, `"P0"`), `"shake"` or a sensor value `(light: 20)`.
 /// The result has `leds` (five rows of brightnesses), `rgb`, `tone` in hertz,
 /// `variables`, `seconds`, `blocks` and `running`. Needs a context.
-#let calliope-result(
-  code, language: "en", variables: (:), sensors: (:), press: (), still: auto, seed: auto,
+#let geraet-result(
+  art, code, language: "en", variables: (:), sensors: (:), press: (), still: auto, seed: auto,
 ) = {
-  let last = geraet-nutzlast(code, language, variables, auto, sensors)
+  let last = geraet-nutzlast(code, language, variables, auto, sensors, art: art)
   let _ = pruefen(last, language, "error")
   let z = rechne-bild(last + (druecke: druecke(press)), still, seed, ())
   (
     leds: z.geraet.led.chunks(5), rgb: z.geraet.rgb, tone: z.geraet.ton,
     variables: z.variablen.map(v => (v.name, v.wert)).to-dict(),
     seconds: z.bild / 30, blocks: z.bloecke, running: z.lebt,
+  )
+}
+
+#let calliope-result = geraet-result.with("calliope")
+#let microbit-result = geraet-result.with("microbit")
+#let roberta-result = geraet-result.with("nepo", language: "de")
+
+/// Run a robot program of the Jugendwettbewerb at compile time.
+///
+/// The result has `x` and `y` (column and row, from 0 at the top left),
+/// `direction` (`"east"`, `"south"`, `"west"`, `"north"`), `carries`, `solved`,
+/// `message`, `variables`, `blocks` and `running`. Needs a context.
+#let robot-result(code, field: none, commands: (:), variables: (:), still: auto, seed: auto) = {
+  let last = jwinf-nutzlast(code, field, commands, 1, (), variables, auto)
+  let _ = pruefen(last, "de", "error")
+  let z = rechne-bild(last, still, seed, ())
+  let (x, y, r) = z.welt.robo
+  (
+    x: int(calc.round(x)), y: int(calc.round(y)), direction: ("east", "south", "west", "north").at(int(r)), carries: z.welt.tasche,
+    solved: z.welt.at("ergebnis", default: none) == "geschafft", message: ergebnissatz(z.welt),
+    variables: z.variablen.map(v => (v.name, v.wert)).to-dict(), blocks: z.bloecke, running: z.lebt,
+  )
+}
+
+/// Run a turtle program at compile time. Like `scratch-result`: `x`, `y`,
+/// `direction`, `trail`, `variables`, `blocks`, `running`. Needs a context.
+#let turtle-result(code, x: 0, y: 0, direction: 0, step: 1, variables: (:), still: auto, seed: auto) = {
+  let last = jwinf-nutzlast(code, none, (:), step, (hauptfigur(none, "turtle", x, y, direction, 100, true),), variables, auto)
+  let _ = pruefen(last, "de", "error")
+  let z = rechne-bild(last, still, seed, ())
+  let f = z.figuren.first()
+  (
+    x: f.x, y: f.y, direction: f.richtung, trail: z.spur.map(s => s.at(4).chunks(2)), colors: z.spur.map(s => s.at(1)),
+    variables: z.variablen.map(v => (v.name, v.wert)).to-dict(), blocks: z.bloecke, running: z.lebt,
   )
 }

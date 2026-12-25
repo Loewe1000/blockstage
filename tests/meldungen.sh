@@ -2,14 +2,20 @@
 # Falsche Programme muessen beim Uebersetzen mit einem verstaendlichen Satz
 # scheitern. Je Fall: Teil der Meldung | Argumente | Programm (\n = Zeile).
 set -uo pipefail
-P="$1"; T="build/meldungen"; mkdir -p "$T"; schlecht=0; n=0; scratch=scratch-still
+P="$1"; T="build/meldungen"; mkdir -p "$T"; schlecht=0; n=0; scratch=scratch-still; sprache='language: "de",'
+# Jeder Fall uebersetzt fuer sich; einige laufen zugleich.
 fall() {
-  n=$((n + 1)); local q="$T/$n.typ"
+  n=$((n + 1))
+  pruefe "$n" "$scratch" "$sprache" "$@" &
+  [ $((n % 6)) -ne 0 ] || wait
+}
+pruefe() {
+  local q="$T/$1.typ"; rm -f "$T/$1.fehler"
   { echo '#import "@preview/blockstage:0.1.0": *'
-    printf '#%s(language: "de", %s "%s")\n' "$scratch" "$2" "$3"; } > "$q"
-  local aus; aus="$(typst compile "$q" "$T/$n.pdf" --root . --package-path "$P" 2>&1)"
-  if ! grep -qF -- "$1" <<<"$aus"; then
-    schlecht=$((schlecht + 1)); echo "FEHLER Meldung $n, erwartet: $1"; head -8 <<<"$aus"
+    printf '#%s(%s %s "%s")\n' "$2" "$3" "$5" "$6"; } > "$q"
+  local aus; aus="$(typst compile "$q" "$T/$1.pdf" --root . --package-path "$P" 2>&1)"
+  if ! grep -qF -- "$4" <<<"$aus"; then
+    { echo "FEHLER Meldung $1, erwartet: $4"; head -8 <<<"$aus" | cut -c1-300; } | tee "$T/$1.fehler"
   fi
 }
 K='Wenn die grüne Flagge angeklickt\n'
@@ -31,5 +37,25 @@ gfall 'braucht 25 Zeichen' '' 'zeige LEDs [#.#]'
 gfall 'Die Bewegung »6g« gibt es hier nicht' '' 'wenn [6g v]\nende'
 gfall 'kann hier nicht klingen' '' 'spiele (Melodie [C X] mit Tempo (120) (bpm)) [bis zum Ende v]'
 gfall '`sensors` sets temperature' 'sensors: (wind: 3),' 'zeige Zahl (1)'
+scratch=microbit-still
+fall 'gibt es hier nicht. Es gehen A, B, A+B und P0 bis P2.' '' 'wenn Pin [P3 v] gedrückt\nende'
+fall 'Beim Logo geht hier nur »gedrückt«' '' 'wenn Logo [losgelassen v]\nende'
+sprache=; scratch=robot-still; F='field: ">..Z",'
+fall '»hüpfe« ist hier kein Befehl' "$F" 'hüpfe'
+fall 'ist hier keine Bedingung' "$F" 'falls <auf Mond>\ngehe\nende'
+fall 'gehört der Schildkröte' "$F" 'gehe (10) Schritte'
+fall 'gives a block one of the meanings' "$F commands: (\"hüpfe\": \"jump\")," 'hüpfe'
+fall 'steht genau ein Roboter' 'field: "...",' 'gehe'
+fall 'kürzer oder länger' 'field: ">..\n....",' 'gehe'
+fall 'Das Zeichen »?«' 'field: ">.?",' 'gehe'
+fall 'is the plan of the grid' '' 'gehe'
+scratch=turtle-still
+fall 'gehört dem Roboter' '' 'gehe nach oben'
+fall '»weg« wird gelesen, aber nirgends gesetzt' '' 'gehe (weg) Schritte'
+scratch=roberta-still
+fall 'wird gelesen, aber nirgends angelegt' '' 'Start\nerhöhe P um 1'
+fall 'aber dieser Calliope kann es nicht' '' 'Start\nZeige Text (Länge von P)'
+wait
+for i in $(seq "$n"); do [ ! -s "$T/$i.fehler" ] || schlecht=$((schlecht + 1)); done
 echo "Meldungen: $((n - schlecht)) von $n bestanden"
 exit $((schlecht > 0))

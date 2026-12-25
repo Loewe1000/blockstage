@@ -23,7 +23,7 @@ async function mit(tu) {
       c,
       auf: async (f, s) => { await c.navigiere("about:blank"); await c.navigiere(datei + "#slide-" + f + "-" + s); await h.bis(`${RAHMEN}.length > 0`); await schlaf(500); },
       bis: async (a, ms, k) => { const ende = Date.now() + (ms || 15000); let w; do { try { w = await (k || c).ev(a); } catch (e) { w = false; } if (w) return w; await schlaf(60); } while (Date.now() < ende); return false; },
-      lies: (n, k) => (k || c).ev(`(() => { const f = ${RAHMEN}[${n || 0}]; if (!f) return null; const b = f.contentWindow.buehne; return { ...b.lauf, x: b.stand.figuren[0].x, y: b.stand.figuren[0].y, bild: b.stand.bild, bloecke: b.stand.bloecke, meldung: b.stand.meldung, frage: b.stand.frage, blase: b.stand.figuren[0].blase, geraet: b.stand.geraet, schritt: b.stand.schritt, variablen: b.stand.variablen, figuren: b.stand.figuren, spur: null }; })()`),
+      lies: (n, k) => (k || c).ev(`(() => { const f = ${RAHMEN}[${n || 0}]; if (!f) return null; const b = f.contentWindow.buehne; return { ...b.lauf, x: b.stand.figuren[0].x, y: b.stand.figuren[0].y, bild: b.stand.bild, bloecke: b.stand.bloecke, meldung: b.stand.meldung, frage: b.stand.frage, blase: b.stand.figuren[0].blase, geraet: b.stand.geraet, schritt: b.stand.schritt, variablen: b.stand.variablen, figuren: b.stand.figuren, spur: null, welt: b.stand.welt, zeilen: b.stand.zeilen }; })()`),
       // Ein echter Mausklick, denn nachgebaute nimmt der Saal nicht an.
       knopf: (tu, k) => h.maus(`[data-tu=${tu}]`, k),
       maus: async (wo, k, anteil, arten) => {
@@ -170,6 +170,49 @@ async function calliopepult(h) {
   pruefe("Saal zeigt denselben Calliope", a.n === b.n && JSON.stringify(a.geraet) === JSON.stringify(b.geraet) && n(b) === "2" && a.geraet.fuehler[1] > 150, [a.n, b.n, a.geraet, b.geraet]);
   const f = await h.fehler(p); pruefe("keine Skriptfehler am Pult", f.length === 0, f);
 }
+async function welten(h) {
+  await h.auf(11, 1);
+  await h.knopf("vor"); await h.knopf("vor"); await h.knopf("vor"); await schlaf(400);
+  let w = (await h.lies()).welt;
+  pruefe("Roboter trägt nach drei Blöcken eins", w.robo[0] === 2 && w.tasche === 1, w);
+  pruefe("und steht auch dort", await h.c.ev(`(() => { const d = ${RAHMEN}[0].contentDocument, g = d.querySelector("#buehne>svg>g>g:nth-child(3)"); return /translate\\(100px/.test(g.style.transform); })()`), "Ort der Figur");
+  await h.knopf("vor"); await h.knopf("vor"); await schlaf(400);
+  const t = await h.c.ev(`${RAHMEN}[0].contentDocument.querySelector("#ergebnis").textContent + "/" + ${RAHMEN}[0].contentDocument.querySelector("#ergebnis").className`);
+  pruefe("Wand: Satz unter dem Gitter", t === "Halt: Da steht ein Hindernis./schlecht", t);
+  if (process.env.BILDW) fs.writeFileSync(process.env.BILDW + "1.png", Buffer.from(await h.c.bild(), "base64"));
+  await h.knopf("zurueck"); await schlaf(200);
+  pruefe("ein Block zurück: geschafft", (await h.lies()).welt.ergebnis === undefined || (await h.lies()).welt.robo[0] === 3, (await h.lies()).welt);
+  await h.knopf("neu"); await schlaf(200);
+  pruefe("Anfang: die Murmel liegt wieder da", (await h.lies()).welt.tasche === 0 && (await h.lies()).welt.robo[0] === 0, (await h.lies()).welt);
+  await h.auf(12, 1);
+  for (let i = 0; i < 3; i++) { await h.c.taste("ArrowRight"); await schlaf(500); }
+  let l = await h.lies();
+  pruefe("Schildkröte: drei Schritte", l.schritt === 3 && Math.round(l.y) === 50 && Math.round(l.figuren[0].richtung) === 90, l);
+  if (process.env.BILDW) fs.writeFileSync(process.env.BILDW + "2.png", Buffer.from(await h.c.bild(), "base64"));
+  await h.auf(13, 1);
+  await h.maus("[data-knopf=logo]"); await schlaf(400);
+  pruefe("Logo zählt", n(await h.lies()) === "1", (await h.lies()).variablen);
+  await h.maus("[data-fuehler=compass]", null, .9); await schlaf(300);
+  pruefe("Kompassregler", +(await h.lies()).variablen.find(v => v.name === "w").wert > 250, (await h.lies()).variablen);
+  if (process.env.BILDW) fs.writeFileSync(process.env.BILDW + "3.png", Buffer.from(await h.c.bild(), "base64"));
+  // Open Roberta fragt ab: Ein kurzer Klick muss beim langsamen Zusehen ankommen.
+  await h.auf(14, 1);
+  await h.knopf("haupt"); await schlaf(1500);
+  await h.maus("[data-knopf=a]");
+  await h.bis(`+${RAHMEN}[0].contentWindow.buehne.stand.variablen[0].wert > 0`, 6000);
+  pruefe("kurzer Klick beim Zusehen kommt an", +n(await h.lies()) >= 1, (await h.lies()).variablen);
+  await schlaf(3000);
+  pruefe("und lässt wieder los", !(await h.lies()).geraet.unten.length, (await h.lies()).geraet.unten);
+  await h.knopf("haupt"); await schlaf(200);
+  await h.maus("[data-knopf=a]"); await schlaf(200);
+  pruefe("angehalten bleibt die Taste unten", (await h.lies()).geraet.unten.join() === "a", (await h.lies()).geraet.unten);
+  const v = +n(await h.lies());
+  for (let i = 0; i < 5; i++) { await h.knopf("vor"); await schlaf(150); }
+  pruefe("und wirkt im Einzelschritt", +n(await h.lies()) > v, [v, n(await h.lies())]);
+  if (process.env.BILDW) fs.writeFileSync(process.env.BILDW + "4.png", Buffer.from(await h.c.bild(), "base64"));
+  await h.maus("[data-knopf=a]"); await schlaf(200);
+  pruefe("noch ein Klick lässt sie los", !(await h.lies()).geraet.unten.length, (await h.lies()).geraet.unten);
+}
 async function pult(h) {
   await h.auf(7, 1);
   await h.c.taste("n");
@@ -203,7 +246,7 @@ async function pult(h) {
   pruefe("Start und Pause mit der Maus am Pult", d.z === "pause" && d.n > 0 && e.folgt && d.r === e.r && d.n === e.n && JSON.stringify(d.figuren) === JSON.stringify(e.figuren), [d.z, d.r, e.r, d.n, e.n, e.folgt]);
   const f = await h.fehler(p); pruefe("keine Skriptfehler am Pult", f.length === 0, f);
 }
-const alle = { tasten, endlos, frage, einzeln, gleiten, pult, calliope, calliopepult };
+const alle = { tasten, endlos, frage, einzeln, gleiten, pult, calliope, calliopepult, welten };
 const nur = process.argv.slice(3);
 Promise.all(Object.keys(alle).filter(k => !nur.length || nur.includes(k)).map(k =>
   mit(alle[k]).catch(e => { schlecht++; console.log("FEHLER " + k + ": " + e.stack.split("\n").slice(0, 3).join(" | ")); })))

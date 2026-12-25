@@ -8,9 +8,11 @@ cd "$(dirname "$0")/.."
 P="$(bash scripts/paketpfad.sh)"
 typst compile tests/maschine.typ build/maschine.pdf --root . --package-path "$P" & m=$!
 typst compile tests/calliope.typ build/calliope-pruefung.pdf --root . --package-path "$P" 2> >(grep -A9 "^error") & g=$!
+typst compile tests/welten.typ build/welten.pdf --root . --package-path "$P" 2> >(grep -A9 "^error") & w=$!
 bash tests/meldungen.sh "$P" & f=$!
 typst compile tests/chrome.typ build/chrome.html --root . --format html --features html --package-path "$P" 2>/dev/null
 node tests/chrome.js build/chrome.html
 wait $m && echo "Maschine: bestanden"
 wait $g && echo "Calliope: bestanden"
+wait $w && echo "Roboter, micro:bit, Open Roberta: bestanden"
 wait $f
