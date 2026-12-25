@@ -32,10 +32,11 @@ body{position:absolute;inset:0;user-select:none;-webkit-user-select:none}
 #leiste button:hover:not(:disabled){background:#eceff2}
 #leiste button:disabled{opacity:.4;cursor:default}
 #leiste button:focus-visible{outline:2px solid #2f6db5;outline-offset:1px}
-#leiste button.breit{width:82px;font-weight:600}
+#leiste button.haupt{width:48px}
+#leiste button.haupt svg{width:18px;height:18px}
 #leiste svg{width:15px;height:15px;display:block;flex:none}
 #tempo{display:flex;margin-left:auto;border:1px solid #9aa1a9;border-radius:4px;overflow:hidden}
-#leiste #tempo button{height:28px;min-width:0;border:0;border-radius:0;padding:0 9px;color:#56616d}
+#leiste #tempo button{height:28px;min-width:0;border:0;border-radius:0;padding:0;width:34px;color:#56616d}
 #leiste #tempo button[aria-pressed=true]{background:#3d4a5c;color:#fff}
 #tempo.eng button[aria-pressed=false]{display:none}
 @media print{html,body{background:none}body>*{display:none!important}}

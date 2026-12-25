@@ -83,3 +83,11 @@ wiederhole fortlaufend
   ändere x um (Zufallszahl von (-5) bis (5))
 ende
 ```)
+
+== Gleiten
+#scratch-stage(language: "de", ```
+Wenn die grüne Flagge angeklickt
+gehe (50) er Schritt
+gleite in (1) Sek. zu x: (150) y: (0)
+gehe (10) er Schritt
+```)

@@ -34,7 +34,7 @@ ende
   Darum geht es: Eine Schleife ersetzt viermal denselben Block.
   / 1: Vermutungen sammeln, noch nicht starten.
   / 2: Das Programm läuft von selbst los. Mit der Flagge beliebig oft wiederholen.
-  / Hinweis: „Langsam“ lässt Zeit, jeden Block laut mitzusprechen. „Schnell“ ist das Tempo von Scratch.
+  / Hinweis: Das langsame Tempo (eine Pfeilspitze) lässt Zeit, jeden Block laut mitzusprechen. Drei sind das Tempo von Scratch.
 ]
 
 == Vom Quadrat zum Vieleck

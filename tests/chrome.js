@@ -24,7 +24,13 @@ async function mit(tu) {
       auf: async (f, s) => { await c.navigiere("about:blank"); await c.navigiere(datei + "#slide-" + f + "-" + s); await h.bis(`${RAHMEN}.length > 0`); await schlaf(500); },
       bis: async (a, ms, k) => { const ende = Date.now() + (ms || 15000); let w; do { try { w = await (k || c).ev(a); } catch (e) { w = false; } if (w) return w; await schlaf(60); } while (Date.now() < ende); return false; },
       lies: (n, k) => (k || c).ev(`(() => { const f = ${RAHMEN}[${n || 0}]; if (!f) return null; const b = f.contentWindow.buehne; return { ...b.lauf, x: b.stand.figuren[0].x, y: b.stand.figuren[0].y, bild: b.stand.bild, bloecke: b.stand.bloecke, meldung: b.stand.meldung, frage: b.stand.frage, blase: b.stand.figuren[0].blase, variablen: b.stand.variablen, figuren: b.stand.figuren, spur: null }; })()`),
-      knopf: (tu, n) => c.ev(`${RAHMEN}[${n || 0}].contentDocument.querySelector("[data-tu=${tu}]").click()`),
+      // Ein echter Mausklick, denn nachgebaute nimmt der Saal nicht an.
+      knopf: async (tu, k) => {
+        const [x, y] = await (k || c).ev(`(() => { const f = ${RAHMEN}[0], a = f.getBoundingClientRect(), s = a.width / f.contentWindow.innerWidth,
+          b = f.contentDocument.querySelector("[data-tu=${tu}]").getBoundingClientRect(); return [a.left + (b.left + b.width / 2) * s, a.top + (b.top + b.height / 2) * s]; })()`);
+        for (const type of ["mouseMoved", "mousePressed", "mouseReleased"])
+          await (k || c).ruf("Input.dispatchMouseEvent", { type, x, y, button: type === "mouseMoved" ? "none" : "left", clickCount: type === "mouseMoved" ? 0 : 1 });
+      },
       auftrag: tu => c.ev(`${RAHMEN}[0].contentWindow.postMessage({ typstage: 1, jobs: [{ tu: "${tu}" }] }, "*")`),
       ort: () => c.ev("location.hash"),
       runter: k => c.ruf("Input.dispatchKeyEvent", { type: "keyDown", key: k, code: k, windowsVirtualKeyCode: { ArrowRight: 39, ArrowUp: 38 }[k] || 0 }),
@@ -103,12 +109,27 @@ async function einzeln(h) {
   await h.knopf("haupt"); await schlaf(1200);
   pruefe("mittleres Tempo: nach 1,2 s zwei Bloecke", (await h.lies()).bloecke === 2, (await h.lies()).bloecke);
 }
+async function gleiten(h) {
+  await h.auf(8, 1);
+  await h.knopf("vor"); await h.knopf("vor"); await schlaf(80);
+  pruefe("gehe springt wie in Scratch", (await h.lies()).x === 50, (await h.lies()).x);
+  await h.knopf("vor"); await schlaf(450);
+  const x = (await h.lies()).x;
+  pruefe("gleite ist unterwegs", x > 60 && x < 140, x);
+  await schlaf(900);
+  pruefe("und kommt an", (await h.lies()).x === 150 && (await h.lies()).z === "pause", (await h.lies()).x);
+  await h.knopf("vor"); await schlaf(100);
+  pruefe("danach der naechste Block", (await h.lies()).x === 160, (await h.lies()).x);
+}
 async function pult(h) {
   await h.auf(7, 1);
   await h.c.taste("n");
   const p = await h.c.zweites();
   await p.ev(FEHLER);
   await h.bis(`${RAHMEN}.length > 0`, 15000, p); await schlaf(1500);
+  pruefe("Pult nennt den Zeiger, solange der Stift davor liegt", /Taste M/.test(await p.ev(`${RAHMEN}[0].contentDocument.querySelector("#hinweis").textContent`)), "kein Hinweis");
+  await p.taste("m"); await schlaf(600);
+  pruefe("im Zeigermodus kein Hinweis", await p.ev(`${RAHMEN}[0].contentDocument.querySelector("#hinweis").hidden`), "noch da");
   await p.taste("ArrowRight");
   const z = `${RAHMEN}[0].contentWindow.buehne.lauf.z === "lauf"`;
   pruefe("Pult laeuft", await h.bis(z, 6000, p), await h.lies(0, p).catch(String));
@@ -117,19 +138,23 @@ async function pult(h) {
   await schlaf(500); await p.ev(`${RAHMEN}[0].contentWindow.focus()`);
   await p.ruf("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowUp", code: "ArrowUp", windowsVirtualKeyCode: 38 }); await schlaf(500);
   await p.ruf("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowUp", code: "ArrowUp", windowsVirtualKeyCode: 38 }); await schlaf(1500);
-  await p.ev(`${RAHMEN}[0].contentDocument.querySelector("[data-tu=haupt]").click()`); await schlaf(800);
+  await h.knopf("haupt", p); await schlaf(800);
   const a = await h.lies(0, p), b = await h.lies();
   pruefe("gleicher Startwert", a.s === b.s, [a.s, b.s]);
   pruefe("Tastendruck am Pult wirkt", a.y > 0, a.y);
   pruefe("Saal zeigt dasselbe wie das Pult", a.n === b.n && JSON.stringify(a.figuren) === JSON.stringify(b.figuren), [a.n, b.n, a.figuren, b.figuren]);
   if (process.env.BILD) fs.writeFileSync(process.env.BILD, Buffer.from(await p.bild(), "base64"));
-  await p.ev(`${RAHMEN}[0].contentDocument.querySelector("[data-tu=zurueck]").click()`); await schlaf(500);
+  await h.knopf("zurueck", p); await schlaf(500);
   pruefe("Schritt zurueck kommt im Saal an", (await h.lies(0, p)).n < a.n && (await h.lies(0, p)).n === (await h.lies()).n, [a.n, (await h.lies()).n]);
-  await p.ev(`${RAHMEN}[0].contentDocument.querySelector("[data-tu=neu]").click()`); await schlaf(500);
+  await h.knopf("neu", p); await schlaf(500);
   pruefe("Anfang kommt im Saal an", (await h.lies()).z === "bereit", (await h.lies()).z);
+  await h.knopf("haupt", p); await schlaf(900);
+  await h.knopf("haupt", p); await schlaf(500);
+  const d = await h.lies(0, p), e = await h.lies();
+  pruefe("Start und Pause mit der Maus am Pult", d.z === "pause" && d.n > 0 && e.folgt && d.r === e.r && d.n === e.n && JSON.stringify(d.figuren) === JSON.stringify(e.figuren), [d.z, d.r, e.r, d.n, e.n, e.folgt]);
   const f = await h.fehler(p); pruefe("keine Skriptfehler am Pult", f.length === 0, f);
 }
-const alle = { tasten, endlos, frage, einzeln, pult };
+const alle = { tasten, endlos, frage, einzeln, gleiten, pult };
 const nur = process.argv.slice(3);
 Promise.all(Object.keys(alle).filter(k => !nur.length || nur.includes(k)).map(k =>
   mit(alle[k]).catch(e => { schlecht++; console.log("FEHLER " + k + ": " + e.stack.split("\n").slice(0, 3).join(" | ")); })))

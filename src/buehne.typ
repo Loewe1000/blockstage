@@ -250,8 +250,8 @@
 ///   seconds in if it never ends; a number is a time in seconds;
 ///   `(blocks: 12)` stops after that many blocks.
 /// - `seed` fixes the random numbers, `auto` draws new ones for every run.
-/// - `speed` is `"slow"` or `"medium"`, one block at a time with the figure
-///   gliding along, or `"full"`, the pace of Scratch. `auto` takes `"medium"`
+/// - `speed` is `"slow"` or `"medium"`, one block at a time,
+///   or `"full"`, the pace of Scratch. `auto` takes `"medium"`
 ///   for a program that ends within 40 blocks and `"full"` for longer ones, for
 ///   endless ones and for those that listen to keys or the mouse.
 /// - `position: true` shows x, y and direction of the figure on the stage.

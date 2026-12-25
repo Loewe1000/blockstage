@@ -22,6 +22,22 @@ function neu(n, a, e) {
 // einen Rahmen deckend statt durchsichtig, und die Bloecke darunter waeren weg.
 try { frameElement.style.colorScheme = "light"; } catch (x) {}
 
+// typstage reicht die Maus des Pults als nachgebaute Ereignisse in den Saal.
+// Der Saal bekommt aber schon den Stand vom Pult; beides zusammen waere doppelt.
+var PULT = false;
+try { PULT = parent.location.hash === "#speaker"; } catch (x) {}
+if (!PULT) ["pointerdown", "pointermove", "pointerup", "mousedown", "mouseup", "click"].forEach(function (t) {
+  addEventListener(t, function (e) { if (!e.isTrusted) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+});
+// Am Pult liegt vor der Folie der Stift, bis jemand den Zeiger waehlt.
+function verdeckt() {
+  if (!PULT) return false;
+  try {
+    var r = frameElement.getBoundingClientRect();
+    return parent.document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) !== frameElement;
+  } catch (x) { return false; }
+}
+
 // ── Aufbau ────────────────────────────────────────────────────────────────
 var NS = "http://www.w3.org/2000/svg";
 var marken = document.body.appendChild(document.createElementNS(NS, "svg"));
@@ -41,7 +57,7 @@ var hinweis = neu("div", { id: "hinweis", hidden: "" }, buehne);
 if (DATEN.uebersprungen.length) buehne.title = DATEN.uebersprungen.join("\n");
 
 // Vier Knoepfe und das Tempo. Mehr steht hier mit Absicht nicht.
-var eng = DATEN.buehne.b < 350;
+var eng = DATEN.buehne.b < 265;
 var leiste = neu("div", { id: "leiste" }, document.body);
 leiste.style.cssText = "left:" + DATEN.buehne.x + "px;width:" + DATEN.buehne.b + "px;top:" + (DATEN.buehne.y + DATEN.buehne.h + 8) + "px";
 var ZEICHEN = {
@@ -50,9 +66,12 @@ var ZEICHEN = {
   weiter: "<path d='M4 2.5 13 8l-9 5.5z' fill='currentColor'/>",
   vor: "<path d='M2.5 3 9.5 8l-7 5zM11 3h2.4v10H11z' fill='currentColor'/>",
   zurueck: "<path d='M13.5 3 6.5 8l7 5zM5 3H2.6v10H5z' fill='currentColor'/>",
+  slow: "<path d='M6 3.5 10.5 8 6 12.5' {S}/>",
+  medium: "<path d='M3.5 3.5 8 8l-4.5 4.5M8 3.5 12.5 8 8 12.5' {S}/>",
+  full: "<path d='M1.5 3.5 6 8l-4.5 4.5M5.8 3.5 10.3 8l-4.5 4.5M10.1 3.5 14.6 8l-4.5 4.5' {S}/>",
   neu: "<path d='M4.1 4.6A5.3 5.3 0 1 1 2.7 8.4' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round'/><path d='M1.9 1.9v4.6h4.6z' fill='currentColor'/>"
 };
-function bildchen(n) { return "<svg viewBox='0 0 16 16'>" + ZEICHEN[n] + "</svg>"; }
+function bildchen(n) { return "<svg viewBox='0 0 16 16'>" + ZEICHEN[n].replace("{S}", "fill='none' stroke='currentColor' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'") + "</svg>"; }
 function knopf(name, titel, tu) {
   var k = neu("button", { type: "button", title: titel, "aria-label": titel, "data-tu": name }, leiste);
   if (ZEICHEN[name]) k.innerHTML = bildchen(name);
@@ -60,7 +79,7 @@ function knopf(name, titel, tu) {
   return k;
 }
 var kHaupt = knopf("haupt", "", function () { nimm(); if (Z.z === "lauf") Z.z = "pause"; else weiter(); });
-if (!eng) kHaupt.className = "breit";
+kHaupt.className = "haupt";
 var kZurueck = knopf("zurueck", wort("Einen Block zurück", "One block back"), function () { nimm(); zurueck(); });
 knopf("vor", wort("Einen Block weiter", "One block forward"), function () { nimm(); einzeln(); });
 var kNeu = knopf("neu", wort("Zurück zum Anfang", "Back to the beginning"), function () { nimm(); anfang(); });
@@ -69,7 +88,8 @@ var TEMPI = [["slow", wort("Langsam", "Slow"), wort("Block für Block, zum Mitsp
              ["full", wort("Schnell", "Fast"), wort("So schnell wie in Scratch", "As fast as Scratch")]];
 var tempo = neu("div", { id: "tempo", role: "group", "aria-label": wort("Tempo", "Speed") }, leiste);
 var tKnoepfe = TEMPI.map(function (t, i) {
-  var k = neu("button", { type: "button", text: t[1], title: t[2] }, tempo);
+  var k = neu("button", { type: "button", title: t[1] + ": " + t[2], "aria-label": t[1] }, tempo);
+  k.innerHTML = bildchen(t[0]);
   // Auf schmalen Buehnen steht nur das geltende Tempo da und wechselt reihum.
   k.addEventListener("click", function () { nimm(); Z.t = eng ? TEMPI[(i + 1) % 3][0] : t[0]; rest = 0; });
   return k;
@@ -135,7 +155,7 @@ var pfad = [];
 function merke() { pfad.push(W.b_n()); if (pfad.length > 4000) pfad = pfad.slice(2000); }
 
 function bereit() {
-  W.b_zurueck();
+  W.b_zurueck(); nachlauf = false;
   Z.r = ""; Z.z = "bereit"; buch = []; gelesen = 0; pfad = []; folgt = false;
 }
 function kennung() { return zufall().toString(36); }
@@ -144,6 +164,7 @@ function anfang() { bereit(); haelt = {}; Z.r = kennung(); }
 function starte(pause) {
   Z.r = kennung(); Z.s = DATEN.saat == null ? zufall() : DATEN.saat;
   Z.z = pause ? "pause" : "lauf"; buch = []; gelesen = 0; pfad = []; folgt = false;
+  nachlauf = false;
   rest = DAUER[Z.t] || 0;   // Der erste Block kommt sofort.
   W.b_flagge(Z.s);
   // typstage stellt einen Start manchmal zweimal zu; was gedrueckt ist, bleibt es.
@@ -156,6 +177,7 @@ function stoppe() {
 function weiter() { if (Z.z === "pause") { Z.z = "lauf"; rest = DAUER[Z.t] || 0; } else if (Z.z !== "lauf") starte(false); }
 function zurueck() {
   if (!pfad.length) return;
+  nachlauf = false;
   zielN = pfad.pop();
   buch = buch.filter(function (e) { return e[0] <= zielN && e[1] !== "h"; });
   W.b_flagge(Z.s); gelesen = 0; haelt = {};
@@ -164,13 +186,20 @@ function zurueck() {
 }
 // Ein Block. Wartezeiten vergehen dabei sofort, denn an ihnen gibt es nichts
 // zu sehen; nach fuenf Minuten Programmzeit ohne Block ist Schluss.
+// „gleite in 1 Sek.“ ist ein Block, dauert aber: Er laeuft Bild fuer Bild zu
+// Ende, bevor der naechste drankommt, auch im Einzelschritt.
+var nachlauf = false;
+function gleite() {
+  for (;;) { var e = W.b_mikro(); if (!W.b_gleitet()) { nachlauf = false; return; } if (e === 4 || e === 0) return; }
+}
 function einBlock() {
+  while (nachlauf) gleite();
   for (var bilder = 0; bilder < 9000;) {
     merke();
     var e = W.b_mikro();
     if (e === 1) {
-      // Wer gleitet, kommt noch an, bevor der naechste Block dran ist.
-      while (bilder++ < 90000 && W.b_gleitet()) W.b_mikro();
+      nachlauf = W.b_gleitet() !== 0;
+      if (nachlauf) rest = 0;
       return;
     }
     pfad.pop();
@@ -327,12 +356,6 @@ function kostuem(x, f, k, px, py, dreh, groesse, spiegel) {
   x.drawImage(b, -m.b / 2, -m.h / 2, m.b, m.h);
   x.restore();
 }
-// Nach einem einzelnen Block gleitet die Figur an ihren neuen Ort, statt zu
-// springen, und der Strich waechst mit. Das ist nur gemalt: Die Maschine ist
-// schon da. `weg` geht von 0 bis 1.
-var gleiten = null, weg = 1;
-var ruhig = matchMedia("(prefers-reduced-motion: reduce)");
-function zwischen(a, b) { return a + (b - a) * weg; }
 function strich(x, s, p) {
   x.lineCap = "round";
   x.globalAlpha = s[2]; x.strokeStyle = x.fillStyle = s[1]; x.lineWidth = s[3];
@@ -342,10 +365,10 @@ function strich(x, s, p) {
   x.globalAlpha = 1;
 }
 function maleSpur() {
-  var x = spurbild.x, bis = gleiten ? Math.min(gleiten.ab, spur.length) : spur.length;
+  var x = spurbild.x;
   if (gemalt < 0) { x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, spurbild.el.width, spurbild.el.height); gemalt = 0; }
   flaeche(x);
-  for (; gemalt < bis; gemalt++) {
+  for (; gemalt < spur.length; gemalt++) {
     var s = spur[gemalt];
     if (s[0] === 1) kostuem(x, s[1], s[2], s[3], s[4], s[5], s[6], s[7]);
     else strich(x, s, s[4]);
@@ -357,17 +380,9 @@ function male() {
   var x = figurbild.x;
   x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, figurbild.el.width, figurbild.el.height);
   flaeche(x);
-  if (gleiten) for (var j = gleiten.ab; j < spur.length; j++) {
-    var s = spur[j], p = s[4];
-    if (s[0] === 0) strich(x, s, [p[0], p[1], zwischen(p[0], p[2]), zwischen(p[1], p[3])]);
-  }
   for (var i = S.figuren.length - 1; i >= 0; i--) {
     var f = S.figuren[i];
-    if (!f.sichtbar) continue;
-    var v = gleiten && gleiten.von[i].sichtbar ? gleiten.von[i] : f;
-    // Immer der kurze Weg herum.
-    var d = ((f.dreh - v.dreh) % 360 + 540) % 360 - 180;
-    kostuem(x, i, f.kostuem, zwischen(v.x, f.x), zwischen(v.y, f.y), f.dreh - d * (1 - weg), zwischen(v.groesse, f.groesse), f.spiegel);
+    if (f.sichtbar) kostuem(x, i, f.kostuem, f.x, f.y, f.dreh, f.groesse, f.spiegel);
   }
   maleBlasen();
   var w = S.variablen.filter(function (v) { return v.da; });
@@ -439,6 +454,7 @@ function rund(z) { return String(Math.round(z * 10) / 10).replace(".", DE ? "," 
 function maleStand() {
   var spielt = Z.z === "lauf" && DATEN.tasten.length > 0 && !folgt, da = document.hasFocus();
   var t = S.meldung ? wort("Ein Block ruft sich endlos selbst auf.", "A block calls itself forever.")
+    : zu && (Z.z === "bereit" || spielt) ? wort("Zum Bedienen Taste M (Zeiger)", "Press M (pointer) to operate")
     : spielt && !da ? wort("Zum Steuern hier klicken", "Click here to take control") : "";
   var marke = [t, Z.z, Z.t, spielt && da, pfad.length > 0].join("|");
   if (marke === altStand) return;
@@ -447,7 +463,6 @@ function maleStand() {
   buehne.className = spielt && da ? "steuert" : "";
   var a = Z.z === "lauf" ? ["pause", wort("Pause", "Pause")] : Z.z === "pause" ? ["weiter", wort("Weiter", "Resume")] : ["start", "Start"];
   kHaupt.innerHTML = bildchen(a[0]);
-  if (!eng) neu("span", { text: a[1] }, kHaupt);
   kHaupt.title = a[1]; kHaupt.setAttribute("aria-label", a[1]);
   kZurueck.disabled = !pfad.length;
   kNeu.disabled = Z.z === "bereit";
@@ -455,7 +470,7 @@ function maleStand() {
 }
 
 // ── Takt ──────────────────────────────────────────────────────────────────
-var altMarke = "", altLauf = "";
+var altMarke = "", zu = false, geschaut = 0;
 function takt(jetzt) {
   requestAnimationFrame(takt);
   // Nach einer Pause des Fensters wird nichts nachgeholt.
@@ -464,29 +479,17 @@ function takt(jetzt) {
   if (folgt) {
     // Schweigt das Pult mitten im Lauf, ist es zu oder verdeckt: allein weiter.
     if (Z.z === "lauf" && performance.now() - letzte > 1000) { folgt = false; rest = 0; } else nachrechnen();
+  } else if (nachlauf && (Z.z === "pause" || Z.z === "lauf" && DAUER[Z.t])) {
+    for (rest += dt; rest >= TAKT && nachlauf; rest -= TAKT) gleite();
   } else if (Z.z === "lauf") {
+    nachlauf = false;
     rest += dt;
     var t = DAUER[Z.t] || TAKT;
     while (rest >= t && Z.z === "lauf") { rest -= t; if (DAUER[Z.t]) einBlock(); else einBild(); }
   }
-  var marke = [W.b_n(), Z.z, Z.t, Z.r, folgt, buch.length, document.hasFocus()].join();
-  if (marke !== altMarke) {
-    altMarke = marke;
-    var vor = S, ab = spur.length, ep = epoche, lauf = Z.r;
-    hole();
-    if (!vor || S.bloecke !== vor.bloecke || lauf !== altLauf) {
-      gleiten = vor && lauf === altLauf && S.bloecke === vor.bloecke + 1 && (Z.t !== "full" || Z.z === "pause") && !ruhig.matches
-        ? { von: vor.figuren, ab: ep === epoche ? ab : spur.length, um: jetzt, dauer: Z.t === "slow" ? 900 : 500 } : null;
-    }
-    altLauf = lauf; malen = true;
-  }
-  if (gleiten) {
-    var p = (jetzt - gleiten.um) / gleiten.dauer;
-    if (p >= 1) gleiten = null;
-    weg = gleiten ? p * p * (3 - 2 * p) : 1;
-    malen = true;
-  } else weg = 1;
-  if (malen && S) { malen = false; male(); }
+  if (jetzt - geschaut > 400) { geschaut = jetzt; zu = verdeckt(); }
+  var marke = [zu, W.b_n(), Z.z, Z.t, Z.r, folgt, buch.length, document.hasFocus()].join();
+  if (marke !== altMarke || malen) { altMarke = marke; malen = false; hole(); male(); }
   melden();
 }
 

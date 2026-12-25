@@ -67,12 +67,15 @@ Die vollständige Liste steht über `scratch-stage` in `src/buehne.typ`.
 ## Bedienung
 
 - Knöpfe: Start (danach Pause und Weiter), ein Block zurück, ein Block weiter, zurück zum Anfang.
-- Tempo: „Langsam“ und „Mittel“ führen Block für Block aus. Der Block ist umrandet, und die Figur gleitet
-  sichtbar an ihren neuen Ort. Wartezeiten entfallen dabei. „Schnell“ ist das Tempo von Scratch.
+- Tempo, eine bis drei Pfeilspitzen: langsam und mittel führen Block für Block aus. Der Block ist umrandet,
+  Wartezeiten entfallen dabei. Schnell ist das Tempo von Scratch.
 - Im Fuß einer Schleife steht, der wievielte Durchlauf gerade läuft.
 - Solange ein Programm läuft und die Bühne den Fokus hat, gehören ihr die Tasten, die es benutzt. Alle anderen
   blättern wie sonst. `Esc` gibt auch die übrigen zurück, ein Klick auf die Bühne holt sie wieder. Endet ein
   Programm, blättern seine Tasten noch 1,5 Sekunden lang nicht.
+- **Vom Pult aus:** In der Sprecheransicht mit `m` den Zeiger wählen, dann lassen sich die Knöpfe in der Vorschau
+  mit der Maus bedienen, und der Beamer zeigt dasselbe. Mit dem Stift, der anfangs gewählt ist, malt ein Klick.
+  `start` und `steps` laufen auch ohne Zeiger über das gewöhnliche Weiterblättern.
 - Beim Verlassen der Folie hält das Programm an.
 
 ## Was geht und was nicht
@@ -136,7 +139,10 @@ Eingaben noch Knöpfe. `embed` mit einem eigenen Rahmen kann beides.
 3. `bridge-job` sollte als Schritt zählen. Heute steht daneben ein unsichtbares `anim`.
 4. Typst-Inhalt in einen Rahmen geben, damit Figuren auch in Typst gezeichnet werden können.
 5. Das Farbschema der Rahmen am dunklen Pult festlegen. Sonst werden durchsichtige Rahmen dort weiß.
-6. Eine Datei, die mehrere Rahmen gemeinsam nutzen, damit die Maschine nur einmal im Deck liegt.
+6. Eigene Knöpfe am Pult. Ein Rahmen meldet sie an (`{typstage: 1, knoepfe: [{id, titel, bild, an}]}`), das Pult
+   zeigt sie in seiner Leiste, solange die Folie da ist, und schickt den Druck zurück (`{typstage: 1, knopf: id}`).
+   Dann braucht es weder Zeigermodus noch kleine Knöpfe in der Vorschau, und der Stift bleibt in der Hand.
+7. Eine Datei, die mehrere Rahmen gemeinsam nutzen, damit die Maschine nur einmal im Deck liegt.
 
 ## Lizenz
 
