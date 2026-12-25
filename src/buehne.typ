@@ -1,7 +1,7 @@
 // Bloecke links, Buehne rechts, und darueber ein durchsichtiger Rahmen, der
 // beides lebendig macht.
 
-#import "@preview/typstage:0.6.0": anim, bridge-job, embed
+#import "@preview/typstage:0.6.0": anim, bridge-job, embed, video
 #import "@preview/blockst:0.4.1": blockly, makecode, nepo, scratch
 #import "figuren.typ": actor
 #import "programm.typ": base64, druecke, ERGEBNIS, ergebnissatz, fuehler-von, FUEHLER, geraet-nutzlast, hauptfigur, jwinf-nutzlast, nutzlast, pruefen, quelltext, rechne-bild
@@ -49,11 +49,20 @@
 }
 #let ist-anweisung(n) = { let e = erstes(n); e != none and e.tag == "path" }
 
+/// Umrisse der Werte, die in einem Block stecken oder rechts an ihm haengen,
+/// von dessen Ecke aus gemessen. Zeichen wie das Zahnrad sind keine.
+#let angehaengt(n, x, y, s) = gruppen(n).filter(ist-anweisung).map(k => {
+  let v = versatz(k)
+  let (x, y, s) = (x + v.x * s, y + v.y * s, s * v.s)
+  let d = erstes(k).attrs.d
+  if d.starts-with("m 0,") { ((x, y, s, d.split("M").first().trim()),) } + angehaengt(k, x, y, s)
+}).join(default: ())
+
 #let gehe(n, x, y, s) = {
   let v = versatz(n)
   let (x, y, s) = (x + v.x * s, y + v.y * s, s * v.s)
   if ist-anweisung(n) {
-    ((x: x, y: y, s: s, d: erstes(n).attrs.d),)
+    ((x: x, y: y, s: s, d: erstes(n).attrs.d, an: angehaengt(n, 0, 0, 1)),)
     for k in gruppen(n) { if not ist-anweisung(k) { gehe(k, x, y, s) } }
   } else {
     for k in gruppen(n) { gehe(k, x, y, s) }
@@ -348,6 +357,8 @@
 #let js(w) = json.encode(w, pretty: false).replace("</", "<\\/").replace("<!--", "<\\!--")
 #let mime = (svg: "image/svg+xml", png: "image/png", jpg: "image/jpeg", gif: "image/gif", webp: "image/webp")
 
+/// Zehn Millisekunden Stille, damit der leere Film nicht als fehlend gemeldet wird.
+#let STILLE = ";base64,UklGRnQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YVAAAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA=="
 #let SCHRITTE = ("start", "stop", "pause", "resume", "step")
 
 /// The stage as a plain picture, for a worksheet or a slide that needs no run.
@@ -407,7 +418,9 @@
       let v = verteile(teile, bb / .75pt, h / .75pt, max-scale / 100%)
       let f = .75 * v.f
       let bloecke = teile.zip(v.orte).map(((t, o)) => t.bloecke.map(b => (
-        (b.x + o.x) * f + UEBER.pt(), (b.y - t.y + o.y) * f + UEBER.pt(), b.s * f, b.d, ..b.at("mass", default: ())))).join()
+        (b.x + o.x) * f + UEBER.pt(), (b.y - t.y + o.y) * f + UEBER.pt(), b.s * f, b.d,
+        // Nur bei Blockly und Open Roberta ragen Werte ueber ihren Block hinaus.
+        ..if "mass" in b { (..b.mass, b.an) }))).join()
       let passt = bloecke.len() == (art.zaehle)(last.figuren.first().baum)
       let dok = (
         "<!doctype html><meta charset=\"utf-8\"><style>" + stil + "</style><body><script>\nvar DATEN=" + js((
@@ -440,6 +453,10 @@
           // Die Kiste gibt den Platz vor, denn typstage kuerzt auf die Spalte.
           block(width: platz.width + 2 * UEBER, height: h + 2 * UEBER,
             embed(html: dok, bridge: name, width: 100%, height: h + 2 * UEBER, fallback: [])))
+        // typstages Mediensteuerung bedient, was im Dokument ein Film ist. Diesem
+        // unsichtbaren leiht die Buehne ihren Lauf, siehe buehne-boot.js.
+        place(top + left, video("data:audio/wav;blockstage=" + name + STILLE, width: 1pt, height: 1pt, autoplay: false,
+          enter: "none", poster: []))
       })
     }
     set par(leading: 0pt, spacing: 0pt, first-line-indent: 0pt)

@@ -62,6 +62,10 @@ struct Geraet {
     rgb_hell: f64,
     /// Toene mit Dauer in Bildern, Beginn, von vorn?
     ton: Option<(Vec<(f64, u32)>, u32, bool)>,
+    /// Der wievielte Klang das ist: Daran merkt die Buehne einen neuen.
+    ton_nr: u32,
+    /// So oft wurde das Geraet bewegt.
+    bewegt: u32,
     fuehler: [f64; 7],
     /// Die letzte Bewegung und bis wann sie gilt.
     lage: Option<(String, u32)>,
@@ -429,7 +433,7 @@ impl Maschine {
             self.wecke(|s| s.start == start, false);
         }
     }
-    pub fn geste(&mut self, t: &str) { self.g.lage = Some((t.into(), self.bild + 30)); self.ereignis(Kopf::Geste(t.into())); }
+    pub fn geste(&mut self, t: &str) { self.g.bewegt += 1; self.g.lage = Some((t.into(), self.bild + 30)); self.ereignis(Kopf::Geste(t.into())); }
     pub fn fuehle(&mut self, i: usize, z: f64) { if let Some(f) = self.g.fuehler.get_mut(i) { *f = z; } }
 
     /// Ein Knopf loest wie am Geraet beim Loslassen aus.
@@ -945,11 +949,12 @@ impl Maschine {
                 for k in 0..3 { self.g.rgb[k] = c[k.min(c.len() - 1)]; }
                 self.g.rgb_hell = z!(h).clamp(0.0, 100.0);
             }
-            Tu::Ton(a) => { let h = z!(a); self.g.ton = (h > 0.0).then(|| (vec![(h, 1)], self.bild, true)); }
+            Tu::Ton(a) => { let h = z!(a); self.g.ton = (h > 0.0).then(|| (vec![(h, 1)], self.bild, true)); self.g.ton_nr += 1; }
             Tu::TonAus => self.g.ton = None,
             Tu::Melodie(t, bpm, wie) => {
                 let d = Self::bilder(60.0 / z!(bpm).clamp(4.0, 1000.0));
                 self.g.ton = (!t.is_empty()).then(|| (t.iter().map(|h| (*h, d)).collect(), self.bild, *wie == Spiele::Immer));
+                self.g.ton_nr += 1;
                 if *wie == Spiele::BisZumEnde { self.faeden[r].warten = Warten::Klang(self.bild + d * t.len() as u32); return true; }
             }
             Tu::Taktbeginn => { let b = self.bild as f64; self.faeden[r].zaehler.push(b); }
@@ -1095,7 +1100,9 @@ impl Maschine {
 
     pub fn zustand(&self, epoche: u32, ab: usize, ganz: bool) -> String {
         let mut o = String::with_capacity(512);
-        o.push_str(&format!("{{\"n\":{},\"bild\":{},\"lebt\":{},\"schritt\":{},\"zeilen\":", self.n, self.bild, self.lebt(), self.schritt));
+        o.push_str(&format!("{{\"n\":{},\"bild\":{},\"lebt\":{},\"schritt\":{},\"zeilen\":", self.n, self.bild, self.lebt(),
+            // Ist jedes Skript am Ende, lief kein Block zuletzt: Dann horcht das Programm nur noch.
+            if self.faeden.iter().all(|f| f.figur != 0 || f.fertig) { 0 } else { self.schritt }));
         let z: Vec<u32> = self.faeden.iter().filter(|f| f.figur == 0 && !f.fertig && f.zeile > 0).map(|f| f.zeile).collect();
         schreib_liste(&mut o, &z, |o, z| o.push_str(&z.to_string()));
         let l: Vec<_> = self.faeden.iter().filter(|f| f.figur == 0 && !f.fertig)
@@ -1128,6 +1135,15 @@ impl Maschine {
             schreib_liste(&mut o, &g.rgb, |o, f| o.push_str(&format!("\"#{:02x}{:02x}{:02x}\"", f[0], f[1], f[2])));
             o.push_str(",\"rgbhell\":"); schreib_zahl(&mut o, g.rgb_hell);
             o.push_str(",\"ton\":"); schreib_zahl(&mut o, self.hertz());
+            o.push_str(&format!(",\"klangnr\":{}", g.ton_nr));
+            // Der ganze Klang: Die Buehne spielt ihn nach ihrer eigenen Uhr, denn
+            // Block fuer Block steht die Programmzeit zwischendurch still.
+            if let Some((t, ab, immer)) = &g.ton {
+                o.push_str(&format!(",\"klang\":{{\"seit\":{},\"immer\":{immer},\"noten\":", self.bild.saturating_sub(*ab)));
+                schreib_liste(&mut o, t, |o, (h, d)| { o.push('['); schreib_zahl(o, *h); o.push_str(&format!(",{d}]")); });
+                o.push('}');
+            }
+            if let Some((l, _)) = &g.lage { o.push_str(&format!(",\"bewegt\":{},\"wie\":\"{l}\"", g.bewegt)); }
             o.push_str(",\"fuehler\":"); schreib_liste(&mut o, &g.fuehler, |o, z| schreib_zahl(o, *z));
             o.push_str(",\"unten\":"); schreib_liste(&mut o, &self.unten, |o, u| schreib_text(o, &u.0));
             o.push('}');

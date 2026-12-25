@@ -84,6 +84,11 @@ Die vollständige Liste steht über `scratch-stage` in `src/buehne.typ`.
 - **Vom Pult aus:** In der Sprecheransicht mit `m` den Zeiger wählen, dann lassen sich die Knöpfe in der Vorschau
   mit der Maus bedienen, und der Beamer zeigt dasselbe. Mit dem Stift, der anfangs gewählt ist, malt ein Klick.
   `start` und `steps` laufen auch ohne Zeiger über das gewöhnliche Weiterblättern.
+- **Mit der Mediensteuerung:** typstage behandelt die Bühne wie einen Film. `k` startet und hält an, `l` geht einen
+  Block vor, `j` einen zurück, im Saal wie am Pult und dort auch mit den drei Knöpfen neben der Folie, ohne Zeiger.
+  In der Zeitleiste des Blatts »Medien« sind zehn Sekunden ein Block. Bei zwei Bühnen auf einer Folie gelten die
+  Tasten beiden. Benutzt das laufende Programm selbst eine dieser Tasten, gehört sie ihm, solange die Bühne den Fokus hat.
+- Ist jedes Skript zu Ende, ist kein Block mehr umrandet, auch wenn das Programm noch auf Tasten horcht.
 - Beim Verlassen der Folie hält das Programm an.
 
 ## Calliope mini
@@ -112,6 +117,8 @@ Der Text ist der von Blocksts `makecode`. Start, Tempo, Einzelschritt, `still`, 
   Schleifen, Bedingungen, Variablen, Rechnen, Texte, Schütteln und Neigen, Temperatur, Licht, Lautstärke,
   Beschleunigung.
 - Geht nicht: Funk, Motoren, Servos, Grove-Sensoren, Funktionen, Listen, »abbrechen«, »ansonsten wenn«.
+- Wer das Gerät schüttelt oder neigt, sieht es sich bewegen.
+- Töne laufen nach der Uhr, auch wenn die Blöcke langsam oder einzeln drankommen.
 - Der Ton kommt nur aus dem Fenster für den Beamer, nicht vom Pult. Der Browser gibt ihn frei, sobald dort einmal
   geklickt oder eine Taste gedrückt wurde.
 - Anzeigedauer von Symbolen, Text und Zahlen folgt der Quelle von MakeCode. Am echten Gerät ist sie nicht
@@ -270,7 +277,10 @@ Eingaben noch Knöpfe. `embed` mit einem eigenen Rahmen kann beides.
 6. Eigene Knöpfe am Pult. Ein Rahmen meldet sie an (`{typstage: 1, knoepfe: [{id, titel, bild, an}]}`), das Pult
    zeigt sie in seiner Leiste, solange die Folie da ist, und schickt den Druck zurück (`{typstage: 1, knopf: id}`).
    Dann braucht es weder Zeigermodus noch kleine Knöpfe in der Vorschau, und der Stift bleibt in der Hand.
-7. Eine Datei, die mehrere Rahmen gemeinsam nutzen, damit die Maschine nur einmal im Deck liegt.
+7. Ein eingebettetes Dokument in der Mediensteuerung. Heute steht dafür ein leerer `video` neben der Bühne, dem sie
+   ihren Lauf leiht (`leiheFilm` in `assets/buehne-boot.js`). Sauberer wäre eine Anmeldung über die Brücke mit
+   eigener Sprungweite, damit statt »10 s« ein Block dasteht.
+8. Eine Datei, die mehrere Rahmen gemeinsam nutzen, damit die Maschine nur einmal im Deck liegt.
 
 ## Lizenz
 

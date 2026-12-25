@@ -104,6 +104,7 @@ function baueGeraet() {
   [].forEach.call(platte.querySelectorAll("[id]"), function (e) { teile[e.id] = e; });
   var svg = platte.firstElementChild;
   svg.removeAttribute("width"); svg.removeAttribute("height");
+  teile.svg = svg;
   if (teile.logo) teile.logo.classList.add("logo");
   teile.ab.setAttribute("visibility", G.knoepfe.indexOf("ab") >= 0 ? "visible" : "hidden");
   G.knoepfe.forEach(function (n) {
@@ -163,8 +164,6 @@ function maleGeraet() {
     teile["C" + i].setAttribute("fill", c);
     teile["C" + i].setAttribute("opacity", c === "#000000" ? 0 : .3 + .7 * g.rgbhell / 100);
   });
-  teile.ton.setAttribute("visibility", g.ton ? "visible" : "hidden");
-  teile.hz.textContent = Math.round(g.ton) + " Hz";
   var beide = g.unten.indexOf("a") >= 0 && g.unten.indexOf("b") >= 0;
   G.knoepfe.forEach(function (n) { teile[n].classList.toggle("unten", n === "ab" ? beide : g.unten.indexOf(n) >= 0); });
   if (!zieht && (Z.z === "lauf" || Z.z === "pause")) FW = g.fuehler.slice();
@@ -172,23 +171,107 @@ function maleGeraet() {
     r.r.value = FW[r.i];
     r.t.textContent = r.name + " " + String(FW[r.i]).replace("-", "\u2212") + r.mass;
   });
-  klinge(Z.z === "lauf" ? g.ton : 0);
+  hoere(g.klang, g.klangnr);
+  ruettle(g);
 }
-// Der Ton kommt nur aus dem Saal, sonst spielten zwei Fenster dasselbe.
-var klang = null, spielton = 0;
-function klinge(hz) {
-  if (PULT || hz === spielton) return;
-  spielton = hz;
+// Wer das Geraet bewegt, sieht es sich bewegen.
+var bewegt = 0, bewegtIn = "", WEGE = {
+  shake: [0, 1, 2, 3, 4, 5, 6, 7, 8].map(function (i) { var a = i % 8 ? (i % 2 ? 1 : -1) * (i > 5 ? 9 : 16) : 0; return "translate(" + a + "px," + -Math.abs(a) / 4 + "px) rotate(" + a / 4 + "deg)"; }),
+  left: ["none", "rotate(-16deg)", "rotate(-16deg)", "none"], right: ["none", "rotate(16deg)", "rotate(16deg)", "none"],
+  front: ["none", "perspective(700px) rotateX(-38deg)", "perspective(700px) rotateX(-38deg)", "none"],
+  back: ["none", "perspective(700px) rotateX(38deg)", "perspective(700px) rotateX(38deg)", "none"],
+  down: ["none", "rotate(180deg)", "rotate(180deg)", "none"],
+  fall: ["none", "translateY(26px) scale(.93)", "none"]
+};
+function ruettle(g) {
+  var n = g.bewegt || 0;
+  if (bewegtIn !== Z.r) { bewegtIn = Z.r; bewegt = 0; }
+  if (n > bewegt && WEGE[g.wie]) teile.svg.animate({ transform: WEGE[g.wie].map(function (w) { return w === "none" ? "rotate(0deg)" : w; }) }, { duration: g.wie === "shake" ? 750 : 1000, easing: "ease-in-out" });
+  bewegt = n;
+}
+
+// Der Klang laeuft nach der Uhr und nicht nach Programmzeit: Block fuer Block
+// steht die zwischen zwei Bloecken still, und die erste Note hinge so lange.
+// Nur bei vollem Tempo sind beide dasselbe. K ist, was gerade spielt.
+var K = null, letzterKlang = 0, klangIn = "", spielteLauf = false, klang = null;
+function hoere(k, nr) {
+  if (klangIn !== Z.r) { klangIn = Z.r; letzterKlang = 0; if (K) verstumme(); K = null; }
+  var lauf = Z.z === "lauf", neuer = k && nr > letzterKlang, hielt = spielteLauf && Z.z === "pause", ging = !spielteLauf && lauf;
+  spielteLauf = lauf; letzterKlang = nr;
+  if (!k) { if (K) verstumme(); K = null; return; }
+  if (neuer) {
+    if (K) verstumme();
+    var lang = 0; k.noten.forEach(function (n) { lang += n[1]; });
+    K = { nr: nr, noten: k.noten, lang: lang * TAKT, immer: k.immer, dauer: k.immer && k.noten.length === 1, ab: performance.now() - (lauf && !DAUER[Z.t] ? k.seit * TAKT : 0), hz: -1 };
+    // Angehalten erklingt, was endlos waere, nur einmal.
+    K.bis = lauf ? K.immer ? Infinity : K.lang : K.dauer ? 600 : K.lang;
+    // Die Tonausgabe zum ersten Mal zu oeffnen kann ueber eine Sekunde dauern.
+    // Solange steht die Uhr des Klangs, sonst fehlte sein Anfang.
+    K.bei = performance.now() - K.ab;
+    spiele();
+    K.wartet = performance.now();
+  } else if (K && K.nr !== nr) { verstumme(); K = null; }
+  else if (K && hielt) { if (K.bei == null) K.bei = performance.now() - K.ab; K.wartet = null; verstumme(); }
+  else if (K && ging) {
+    if (K.immer) K.bis = Infinity;
+    if (K.bei != null) K.ab = performance.now() - K.bei;
+    if (!DAUER[Z.t]) K.ab = performance.now() - k.seit * TAKT;
+    K.bei = null; spiele();
+  }
+}
+function verstumme() {
+  if (!klang) return;
+  var t = klang.a.currentTime;
+  klang.o.frequency.cancelScheduledValues(t); klang.l.gain.cancelScheduledValues(t);
+  klang.l.gain.setTargetAtTime(0, t, .008);
+}
+// Welche Note zur Zeit z dran ist: Tonhoehe, Beginn, Ende.
+function note(z) {
+  if (z < 0 || z >= K.bis) return null;
+  if (K.dauer) return [K.noten[0][0], 0, K.bis];
+  var runde = Math.floor(z / K.lang) * K.lang, b = runde;
+  for (var i = 0; i < K.noten.length; i++) { var e = b + K.noten[i][1] * TAKT; if (z < e) return [K.noten[i][0], b, e]; b = e; }
+  return null;
+}
+// Der Ton kommt nur aus dem Saal, sonst spielten zwei Fenster dasselbe. Die
+// naechste halbe Sekunde ist immer schon bestellt; das haelt den Takt genau.
+function spiele() {
+  if (PULT) return;
   try {
     if (!klang) {
       var a = new AudioContext(), o = a.createOscillator(), l = a.createGain();
       o.type = "triangle"; l.gain.value = 0; o.connect(l); l.connect(a.destination); o.start();
       klang = { a: a, o: o, l: l };
     }
+    verstumme();
+    K.bestellt = null;
     if (klang.a.state === "suspended") klang.a.resume();
-    if (hz) klang.o.frequency.value = hz;
-    klang.l.gain.setTargetAtTime(hz ? .15 : 0, klang.a.currentTime, .008);
   } catch (x) {}
+}
+function bestelle(jetzt) {
+  if (PULT || !klang || klang.a.state !== "running") return;
+  if (K.bestellt == null) K.bestellt = jetzt - K.ab;
+  var ab = klang.a.currentTime + .02 - (jetzt - K.ab) / 1000, n;
+  while (K.bestellt < jetzt - K.ab + 500 && (n = note(K.bestellt + .01))) {
+    var t0 = Math.max(klang.a.currentTime, ab + K.bestellt / 1000), e = K.dauer ? Math.min(n[2], K.bestellt + 60000) : n[2], t1 = ab + e / 1000;
+    if (n[0] && t1 > t0) {
+      klang.o.frequency.setValueAtTime(n[0], t0);
+      klang.l.gain.setTargetAtTime(.15, t0, .004);
+      // Eine kleine Luecke, sonst klaengen zwei gleiche Noten wie eine lange.
+      if (!K.dauer || e === n[2]) klang.l.gain.setTargetAtTime(0, Math.max(t0, t1 - .03), .006);
+    }
+    K.bestellt = e;
+  }
+}
+function zeigeTon(jetzt) {
+  var n = null;
+  if (K && K.wartet && (PULT || !klang || klang.a.state === "running" || jetzt - K.wartet > 1000)) { K.ab = jetzt - K.bei; K.bei = K.wartet = null; }
+  if (K && K.bei == null) { bestelle(jetzt); n = note(jetzt - K.ab); }
+  var hz = n ? n[0] : 0;
+  if (hz === zeigeTon.hz) return;
+  zeigeTon.hz = hz;
+  teile.ton.setAttribute("visibility", hz ? "visible" : "hidden");
+  teile.hz.textContent = Math.round(hz) + " Hz";
 }
 
 // Vier Knoepfe und das Tempo. Mehr steht hier mit Absicht nicht.
@@ -234,7 +317,8 @@ if (eng) tempo.className = "eng";
 leiste.addEventListener("pointerdown", function (e) { e.preventDefault(); window.focus(); });
 leiste.addEventListener("mousedown", function (e) { e.preventDefault(); });
 
-var paare = DATEN.umrisse.map(function (u) {
+var paare = DATEN.umrisse.map(function (u, i) {
+  if (u[6] && u[6].length) return umfasse(u, i);
   return ["unten", "oben"].map(function (k) {
     var p = document.createElementNS(NS, "path");
     p.setAttribute("d", u[3]);
@@ -243,6 +327,34 @@ var paare = DATEN.umrisse.map(function (u) {
     return p;
   });
 });
+
+// Ein Block mit angesteckten Werten bekommt eine gemeinsame Umrandung: Gemalt
+// wird nur, was ausserhalb aller seiner Teile liegt.
+function umfasse(u, i) {
+  function alle(e, a) {
+    [[0, 0, 1, u[3]]].concat(u[6]).forEach(function (t) {
+      var p = e.appendChild(document.createElementNS(NS, "path"));
+      p.setAttribute("d", t[3]);
+      p.setAttribute("transform", "translate(" + (u[0] + t[0] * u[2]) + " " + (u[1] + t[1] * u[2]) + ") scale(" + u[2] * t[2] + ")");
+      for (var k in a) p.setAttribute(k, a[k]);
+    });
+    return e;
+  }
+  function mach(n, a) { var e = document.createElementNS(NS, n); for (var k in a) e.setAttribute(k, a[k]); return e; }
+  var ganz = { x: -20, y: -20, width: 4000, height: 4000 }, m = mach("mask", ganz);
+  m.id = "m" + i; m.setAttribute("maskUnits", "userSpaceOnUse");
+  m.appendChild(mach("rect", ganz)).style.fill = "#fff";
+  alle(m, { style: "fill:#000;stroke:#000;stroke-width:.8px" });
+  // Auch der Spalt um den Zapfen, mit dem ein Wert links im Block steckt.
+  u[6].forEach(function (t) {
+    var p = mach("path", { d: "M-10 1.5H1V22H-10Z", style: "fill:#000;stroke:none" });
+    p.setAttribute("transform", "translate(" + (u[0] + t[0] * u[2]) + " " + (u[1] + t[1] * u[2]) + ") scale(" + u[2] * t[2] + ")");
+    m.appendChild(p);
+  });
+  var g = mach("g", { mask: "url(#m" + i + ")" });
+  alle(g, { "class": "unten aussen" }); alle(g, { "class": "oben aussen" });
+  return [m, g];
+}
 
 var bilder = DATEN.kostueme.map(function (l) {
   return l.map(function (q) { var b = new Image(); b.onload = function () { malen = true; }; b.src = q; return b; });
@@ -387,6 +499,7 @@ function melden() {
     stand: { r: Z.r, s: Z.s, z: Z.z, t: Z.t, n: n, ab: ab, buch: buch.slice(ab) } }, "*");
 }
 function folge(m) {
+  if (m) pultUm = performance.now();
   if (!m || !m.r || m.r === abgelehnt) return;
   letzte = performance.now();
   if (m.z === "bereit") { bereit(); Z.r = m.r; Z.t = m.t; folgt = true; zielN = 0; return; }
@@ -637,7 +750,82 @@ function takt(jetzt) {
   if (jetzt - geschaut > 400) { geschaut = jetzt; zu = verdeckt(); }
   var marke = [zu, W.b_n(), Z.z, Z.t, Z.r, folgt, buch.length, document.hasFocus()].join();
   if (marke !== altMarke || malen) { altMarke = marke; malen = false; hole(); male(); }
+  if (G) zeigeTon(performance.now());
+  // Auch ein ruhendes Pult sagt, dass es da ist. typstage stellt nur die letzte
+  // Nachricht zu; darum ist das der ganze Stand, sobald es einen gibt.
+  if (PULT && jetzt - herz > 800) {
+    herz = jetzt; gemeldet = "";
+    if (!Z.r) parent.postMessage({ typstage: 1, spiegel: DATEN.name, stand: { da: 1 } }, "*");
+  }
   melden();
+}
+
+// ── Die Mediensteuerung von typstage ──────────────────────────────────────
+// typstage bedient Filme: Taste k und der Knopf am Pult spielen und halten an,
+// j und l springen zehn Sekunden. Neben der Buehne steht dafuer ein leerer
+// Film, der ihren Lauf als seinen ausgibt. Zehn Sekunden sind ein Block.
+//
+// typstage fuehrt Befehle im Saal aus und meldet dem Pult nur den Stand. Hier
+// fuehrt aber das Pult. Lebt eines, tut der Saal darum nichts selbst, sondern
+// legt den Befehl in die Tausendstel seiner Zeit; das Pult liest ihn dort und
+// fuehrt ihn einmal aus. Ungerade Tausendstel kennzeichnen eine solche Zeit.
+var film = null, pultUm = -1e9, nr = 0, art = 0, ziel = null, zielUm = 0, gelesenNr = null, vomSaal = false, stehtBei = 0, herz = 0;
+function mitPult() { return !PULT && performance.now() - pultUm < 2500; }
+// Bei vollem Tempo rasen die Bloecke; dann steht die Anzeige, bis jemand anhaelt.
+function bei() { if (Z.z !== "lauf" || DAUER[Z.t]) stehtBei = S ? S.bloecke : 0; return stehtBei; }
+function befiehl(a, z) {
+  if (PULT || !mitPult()) { fuehreAus(a, z); return; }
+  nr = nr % 38 + 1; art = a;
+  ziel = a === 4 ? z : null; zielUm = performance.now();
+}
+function fuehreAus(a, z) {
+  if (a === 0) { if (Z.z !== "lauf") { nimm(); weiter(); } }
+  else if (a === 1) { if (Z.z === "lauf") { nimm(); Z.z = "pause"; } }
+  else if (a === 2) { nimm(); zurueck(); }
+  else if (a === 3) { if (Z.z !== "ende") { nimm(); einzeln(); } }
+  else {
+    var um = z - bei();
+    nimm();
+    if (um < 0) { while (++um < 0 && pfad.length > 1) pfad.pop(); zurueck(); }
+    for (; um > 0 && Z.z !== "ende"; um--) einzeln();
+  }
+}
+function filmZeit() {
+  if (PULT) return bei() * 10 + 5;   // Nie die Zeit des Saals, damit jeder Stand gelesen wird.
+  if (ziel !== null && performance.now() - zielUm > 700) ziel = null;
+  return (ziel === null ? bei() : ziel) * 10 + (2 * (nr * 5 + art) + 1) / 1000;
+}
+function stelleFilm(t) {
+  var tausend = Math.round(t * 1000), bote = tausend % 2 !== 0;
+  if (PULT && bote) {
+    var c = (tausend % 10000 - 1) / 2, n = Math.floor(c / 5);
+    if (gelesenNr !== null && n !== gelesenNr) fuehreAus(c % 5, Math.floor(t / 10));
+    gelesenNr = n;
+    // Gleich danach gleicht typstage auch Lauf und Halt an. Hier fuehrt das Pult.
+    vomSaal = true; setTimeout(function () { vomSaal = false; });
+    return;
+  }
+  var um = (t - filmZeit()) / 10;
+  if (PULT) { if (Math.abs(Math.abs(um) - 1) < .001) befiehl(um > 0 ? 3 : 2); }
+  else if (bote) befiehl(um > -.5 ? 3 : 2);
+  else { var z = Math.round(t / 10); if (z !== bei()) befiehl(4, Math.max(0, z)); }
+}
+function leiheFilm() {
+  try {
+    var folie = frameElement.closest("section") || parent.document;
+    film = [].filter.call(folie.querySelectorAll("video"), function (v) { return (v.getAttribute("src") || "").indexOf("data:audio/wav;blockstage=" + DATEN.name + ";") === 0; })[0];
+    if (!film) return;
+    film.setAttribute("aria-label", wort("Programm", "Program"));
+    Object.defineProperties(film, {
+      paused: { get: function () { return Z.z !== "lauf"; } },
+      // Am Pult endlos: typstage kuerzt sonst einen spaeteren Stand des Saals
+      // auf diese Laenge, und die Kennung in den Tausendsteln waere weg.
+      duration: { get: function () { return PULT ? 1e9 : (bei() + (Z.z === "ende" ? 0 : 1)) * 10 + .5; } },
+      currentTime: { get: filmZeit, set: stelleFilm }
+    });
+    film.play = function () { if (!vomSaal) befiehl(0); return Promise.resolve(); };
+    film.pause = function () { if (!vomSaal && Z.z === "lauf") befiehl(1); };
+  } catch (x) {}
 }
 
 // ── typstage ──────────────────────────────────────────────────────────────
@@ -671,9 +859,10 @@ lade().then(function () {
   var skala = 1;
   try { skala = parseFloat(frameElement.dataset.skala) || 1; } catch (x) {}
   feinheit(skala);
+  leiheFilm();
   requestAnimationFrame(takt);
   // Fuer Pruefungen von aussen.
-  window.buehne = { get stand() { return S; }, get lauf() { return { r: Z.r, s: Z.s, z: Z.z, t: Z.t, n: W.b_n(), folgt: folgt, buch: buch }; } };
+  window.buehne = { get stand() { return S; }, get klang() { return K && K.bei == null ? note(performance.now() - K.ab) : null; }, get lauf() { return { r: Z.r, s: Z.s, z: Z.z, t: Z.t, n: W.b_n(), folgt: folgt, buch: buch }; } };
   melde(0);
 }, function (e) { hinweis.hidden = false; hinweis.textContent = wort("Die Bühne konnte nicht starten: ", "The stage could not start: ") + e.message; });
 })();

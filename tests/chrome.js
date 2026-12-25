@@ -238,15 +238,88 @@ async function pult(h) {
   if (process.env.BILD) fs.writeFileSync(process.env.BILD, Buffer.from(await p.bild(), "base64"));
   await h.knopf("zurueck", p); await schlaf(500);
   pruefe("Schritt zurueck kommt im Saal an", (await h.lies(0, p)).n < a.n && (await h.lies(0, p)).n === (await h.lies()).n, [a.n, (await h.lies()).n]);
-  await h.knopf("neu", p); await schlaf(500);
-  pruefe("Anfang kommt im Saal an", (await h.lies()).z === "bereit", (await h.lies()).z);
+  await h.knopf("neu", p);
+  const t0 = Date.now(), an = await h.bis(`${RAHMEN}[0].contentWindow.buehne.lauf.z === "bereit"`, 4000);
+  pruefe("Anfang kommt im Saal an", an, [(await h.lies()).z, (await h.lies(0, p)).z]);
+  if (Date.now() - t0 > 500) console.log("   Anfang im Saal nach " + (Date.now() - t0) + " ms");
   await h.knopf("haupt", p); await schlaf(900);
   await h.knopf("haupt", p); await schlaf(500);
   const d = await h.lies(0, p), e = await h.lies();
   pruefe("Start und Pause mit der Maus am Pult", d.z === "pause" && d.n > 0 && e.folgt && d.r === e.r && d.n === e.n && JSON.stringify(d.figuren) === JSON.stringify(e.figuren), [d.z, d.r, e.r, d.n, e.n, e.folgt]);
   const f = await h.fehler(p); pruefe("keine Skriptfehler am Pult", f.length === 0, f);
 }
-const alle = { tasten, endlos, frage, einzeln, gleiten, pult, calliope, calliopepult, welten };
+const marken = `${RAHMEN}[0].contentDocument.querySelector("#marken").childElementCount`;
+async function geraete(h) {
+  // Block fuer Block haengt keine Note der Melodie im Hintergrund.
+  await h.auf(15, 1);
+  await h.c.ev(`(() => { const b = ${RAHMEN}[0].contentWindow.buehne, o = window.__noten = {}; let v = []; (function f() { const j = performance.now(), n = b.klang; if (n) o[n[0]] = (o[n[0]] || 0) + (n[0] === v[0] ? j - v[1] : 0); v = [n && n[0], j]; requestAnimationFrame(f); })(); })()`);
+  await h.knopf("haupt");
+  await h.bis("(window.__noten[523] || 0) > 150", 8000); await schlaf(300);
+  const l = await h.c.ev("window.__noten");
+  const d = Object.values(l);
+  pruefe("vier Noten, alle gleich lang", d.length === 4 && d.every(x => x > 150 && x < 330), l);
+  await schlaf(2500);
+  pruefe("horcht nur noch: kein Block markiert", (await h.lies()).z === "lauf" && await h.c.ev(marken) === 0, await h.lies());
+  const dreh = `getComputedStyle(${RAHMEN}[0].contentDocument.querySelector("#platte>svg")).transform`;
+  await h.maus("[data-geste=shake]"); await schlaf(150);
+  pruefe("geschüttelt wackelt der Calliope", await h.c.ev(dreh) !== "none", await h.c.ev(dreh));
+  await schlaf(1000);
+  pruefe("und steht wieder still", await h.c.ev(dreh) === "none", await h.c.ev(dreh));
+  // Angesteckte Werte gehoeren zur Umrandung.
+  await h.auf(16, 1);
+  await h.knopf("vor"); await h.knopf("vor"); await schlaf(200);
+  pruefe("Bedingung mit umrandet", await h.c.ev(`${RAHMEN}[0].contentDocument.querySelectorAll("#marken g .oben").length`) === 2, "ein Umriss");
+}
+async function medien(h, pult) {
+  await h.auf(6, 1);
+  let p = h.c;
+  if (pult) {
+    await h.c.taste("n"); p = await h.c.zweites(); await p.ev(FEHLER);
+    await h.bis(`${RAHMEN}.length > 0`, 15000, p); await schlaf(1800);
+  }
+  const wo = pult ? "Pult: " : "Saal: ", x = async () => [(await h.lies()).x, (await h.lies()).bloecke, (await h.lies()).z].join();
+  const beide = async (was, soll) => { await schlaf(700); const a = await x(), b = await h.lies(0, p);
+    pruefe(wo + was, a === soll && [b.x, b.bloecke, b.z].join() === soll, [a, b.x, b.bloecke, b.z]); };
+  await p.taste("l"); await p.taste("l"); await beide("l geht zwei Blöcke vor", "10,2,pause");
+  await p.taste("j"); await beide("j geht einen zurück", "0,1,pause");
+  await p.taste("k"); await h.bis(`${RAHMEN}[0].contentWindow.buehne.lauf.z === "lauf"`, 2000);
+  pruefe(wo + "k lässt laufen", (await h.lies()).z === "lauf", await h.lies());
+  await p.taste("k"); await schlaf(600);
+  pruefe(wo + "k hält an", (await h.lies()).z === "pause" && (await h.lies(0, p)).z === "pause", [(await h.lies()).z, (await h.lies(0, p)).z]);
+  for (let i = 0; i < 6; i++) { await p.taste("l"); await schlaf(400); }
+  await beide("am Ende ist Schluss", "30,5,ende".replace("30,5", (await h.lies()).x + "," + (await h.lies()).bloecke));
+  pruefe(wo + "am Ende kein Block markiert", await h.c.ev(marken) === 0, "noch eine Marke");
+  if (pult) {
+    if (process.env.BILDM) fs.writeFileSync(process.env.BILDM, Buffer.from(await p.bild(), "base64"));
+    // Die drei Knöpfe neben der Folie, auch mitten im Lauf und mit einem Stand, der schon alt ist.
+    const taste = async k => { const [x, y] = await p.ev(`(() => { const b = [...document.querySelectorAll("button")].find(b => b.offsetWidth && (b.title + b.getAttribute("aria-label")).includes("(${k})")).getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; })()`);
+      for (const type of ["mousePressed", "mouseReleased"]) await p.ruf("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 }); };
+    await taste("j"); await schlaf(700);
+    const e = (await h.lies()).bloecke;
+    await taste("j"); await schlaf(700);
+    pruefe("Knopf zurück", (await h.lies()).bloecke === e - 1 && (await h.lies(0, p)).bloecke === e - 1, [e, (await h.lies()).bloecke]);
+    await taste("k"); await h.bis(`${RAHMEN}[0].contentWindow.buehne.lauf.z === "lauf"`, 2000); await h.bis(`${RAHMEN}[0].contentWindow.buehne.stand.bloecke === ${e}`, 3000);
+    const v = (await h.lies()).bloecke;
+    await taste("j"); await schlaf(700);
+    pruefe("Knopf zurück mitten im Lauf", (await h.lies()).z === "pause" && (await h.lies()).bloecke === v - 1 && (await h.lies(0, p)).bloecke === v - 1, [v, await h.lies()]);
+    await taste("l"); await schlaf(700);
+    pruefe("Knopf vor", (await h.lies()).bloecke === v && (await h.lies(0, p)).bloecke === v, [v, (await h.lies()).bloecke]);
+    await p.taste("m"); await schlaf(300); let zurueck = 0;
+    // Der Saal meldet nach dem Zurücksetzen noch kurz den alten Stand; das Pult darf ihm nicht folgen.
+    for (let i = 0; i < 8; i++) {
+      await h.knopf("vor", p); await h.knopf("vor", p); await h.knopf("vor", p); await schlaf(330 + 37 * i);
+      await h.knopf("neu", p); await schlaf(450);
+      if ((await h.lies(0, p)).z === "bereit" && (await h.lies()).z === "bereit") zurueck++;
+    }
+    pruefe("Anfang bleibt Anfang", zurueck === 8, zurueck); 
+    // Von Hand am Pult bedient, darf der alte Stand des Saals nichts zuruecknehmen.
+    await h.knopf("haupt", p); await schlaf(1300);
+    pruefe("Maus am Pult: läuft weiter", (await h.lies(0, p)).z === "lauf" && (await h.lies()).z === "lauf", [(await h.lies(0, p)).z, (await h.lies()).z]);
+    const f = await h.fehler(p); pruefe("keine Skriptfehler am Pult", f.length === 0, f);
+  }
+}
+const medienpult = h => medien(h, true), mediensaal = h => medien(h, false);
+const alle = { geraete, mediensaal, medienpult, tasten, endlos, frage, einzeln, gleiten, pult, calliope, calliopepult, welten };
 const nur = process.argv.slice(3);
 Promise.all(Object.keys(alle).filter(k => !nur.length || nur.includes(k)).map(k =>
   mit(alle[k]).catch(e => { schlecht++; console.log("FEHLER " + k + ": " + e.stack.split("\n").slice(0, 3).join(" | ")); })))

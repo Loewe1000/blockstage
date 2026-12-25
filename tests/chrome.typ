@@ -166,3 +166,26 @@ Wiederhole unendlich oft
   Ende
 Ende
 ```)
+
+== Melodie
+#calliope-stage(language: "de", speed: "medium", ```
+beim Start
+  spiele (Melodie [C E G C5] mit Tempo (240) (bpm)) [im Hintergrund v]
+  zeige Symbol [Herz v]
+  zeige Symbol [Ja v]
+ende
+wenn [geschüttelt v]
+  zeige Symbol [Nein v]
+ende
+```)
+
+== Angehängt
+#roberta-stage(```
+Start
+wenn Taste A gedrückt?
+  Zeige Bild Herz
+sonst
+  Zeige Bild Lächeln
+Ende
+Zeige Text "ab"
+```)
