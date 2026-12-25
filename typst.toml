@@ -1,0 +1,12 @@
+[package]
+name = "blockst-stage"
+version = "0.1.0"
+entrypoint = "src/lib.typ"
+authors = ["Loewe1000 <@Loewe1000>"]
+license = "MIT"
+description = "Run Blockst's Scratch programs on typstage slides: blocks, stage and still from one source."
+keywords = ["scratch", "blocks", "simulation", "presentation", "education", "programming"]
+categories = ["presentation", "components", "fun"]
+disciplines = ["education", "computer-science"]
+compiler = "0.15.0"
+exclude = ["/examples", "/tests", "/scripts", "/rust", "/docs"]

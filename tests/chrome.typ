@@ -1,0 +1,85 @@
+// Deck fuer tests/chrome.js: je Folie ein Verhalten der Buehne.
+#import "@preview/typstage:0.6.0": *
+#import "@preview/blockst-stage:0.1.0": *
+#set text(lang: "de")
+#show: presentation.with(title: [Pruefdeck])
+
+== Tasten
+#scratch-stage(language: "de", start: 2, ```
+Wenn die grüne Flagge angeklickt
+setze [Schritte v] auf (0)
+wiederhole fortlaufend
+  falls <Taste [Pfeil nach rechts v] gedrückt?> , dann
+    ändere x um (5)
+    ändere [Schritte v] um (1)
+  ende
+ende
+```)
+
+== Endlos
+#scratch-stage(language: "de", start: 2, monitors: none, ```
+Definiere tief (n)
+call tief ((n) + (1))
+
+Wenn die grüne Flagge angeklickt
+setze [n v] auf (0)
+wiederhole fortlaufend
+  ändere [n v] um (1)
+ende
+
+Wenn die grüne Flagge angeklickt
+call tief (1)
+
+Wenn die grüne Flagge angeklickt
+wiederhole fortlaufend
+  drehe dich nach rechts um (3) Grad
+ende
+```)
+
+== Frage
+#scratch-stage(language: "de", start: 2, answers: ("Ada",), ```
+Wenn die grüne Flagge angeklickt
+frage [Wie heißt du?] und warte
+sage (verbinde [Hallo ] und (Antwort))
+```)
+
+== Zwei
+#side-by-side(
+  scratch-stage(language: "de", name: "a", start: 2, height: 250pt, ```
+  Wenn die grüne Flagge angeklickt
+  gehe (50) er Schritt
+  ```),
+  scratch-stage(language: "en", name: "b", start: 3, height: 250pt, ```
+  when green flag clicked
+  move (70) steps
+  ```),
+)
+
+== Einzeln
+#scratch-stage(language: "de", steps: ((2, "step"), (3, "step"), (4, "step"), (5, "step")), ```
+Wenn die grüne Flagge angeklickt
+gehe (10) er Schritt
+warte (2) Sekunden
+gehe (10) er Schritt
+gehe (10) er Schritt
+```)
+
+== Zufall
+#scratch-stage(language: "de", start: 2, height: 300pt,
+  figure: costume(bytes("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'><rect width='40' height='40' fill='#775599'/></svg>"), width: 40),
+  actors: (actor("Zweite", x: -100, code: ```
+  Wenn die grüne Flagge angeklickt
+  schalte Stift ein
+  wiederhole fortlaufend
+    gehe zu x: (Zufallszahl von (-200) bis (200)) y: (Zufallszahl von (-150) bis (150))
+    warte (0.2) Sekunden
+  ende
+  ```),), ```
+Wenn die grüne Flagge angeklickt
+wiederhole fortlaufend
+  falls <Taste [Pfeil nach oben v] gedrückt?> , dann
+    ändere y um (4)
+  ende
+  ändere x um (Zufallszahl von (-5) bis (5))
+ende
+```)

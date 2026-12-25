@@ -1,0 +1,125 @@
+// Die Buehne im echten Chrome: Tasten, Stopp, Einzelschritt, Endlosschleife,
+// verlassene Folien, zwei Buehnen, Saal und Pult.
+//
+//   node tests/chrome.js build/chrome.html
+//
+// Braucht `cdp.js` aus typstage; sein Ort steht in CDP oder im Checkout daneben.
+const path = require("path"), os = require("os"), fs = require("fs"), { pathToFileURL } = require("url");
+const { starte, schlaf, chromePfad } = require([process.env.CDP,
+  path.join(os.homedir(), ".claude/skills/typstage/scripts/cdp.js")].find(p => p && fs.existsSync(p)));
+const datei = pathToFileURL(path.resolve(process.argv[2])).href;
+let gut = 0, schlecht = 0;
+function pruefe(was, ja, sonst) { if (ja) gut++; else { schlecht++; console.log("FEHLER " + was + ": " + JSON.stringify(sonst)); } }
+
+// Die n-te Buehne der sichtbaren Folie, von aussen.
+const RAHMEN = `(() => { const l = [...document.querySelectorAll("iframe")].filter(f => { const r = f.getBoundingClientRect(), s = getComputedStyle(f);
+  return f.contentWindow && f.contentWindow.buehne && r.width > 50 && f.checkVisibility({ visibilityProperty: true, opacityProperty: true }); }); return l; })()`;
+const FEHLER = "window.__f=[];addEventListener('error',e=>window.__f.push(e.message));addEventListener('unhandledrejection',e=>window.__f.push(String(e.reason)));";
+async function mit(tu) {
+  const c = await starte(chromePfad());
+  try {
+    await c.ruf("Page.addScriptToEvaluateOnNewDocument", { source: FEHLER });
+    const h = {
+      c,
+      auf: async (f, s) => { await c.navigiere("about:blank"); await c.navigiere(datei + "#slide-" + f + "-" + s); await h.bis(`${RAHMEN}.length > 0`); await schlaf(500); },
+      bis: async (a, ms, k) => { const ende = Date.now() + (ms || 15000); let w; do { try { w = await (k || c).ev(a); } catch (e) { w = false; } if (w) return w; await schlaf(60); } while (Date.now() < ende); return false; },
+      lies: (n, k) => (k || c).ev(`(() => { const f = ${RAHMEN}[${n || 0}]; if (!f) return null; const b = f.contentWindow.buehne; return { ...b.lauf, x: b.stand.figuren[0].x, y: b.stand.figuren[0].y, bild: b.stand.bild, meldung: b.stand.meldung, frage: b.stand.frage, blase: b.stand.figuren[0].blase, variablen: b.stand.variablen, figuren: b.stand.figuren, spur: null }; })()`),
+      knopf: (tu, n) => c.ev(`${RAHMEN}[${n || 0}].contentDocument.querySelector("[data-tu=${tu}]").click()`),
+      ort: () => c.ev("location.hash"),
+      runter: k => c.ruf("Input.dispatchKeyEvent", { type: "keyDown", key: k, code: k, windowsVirtualKeyCode: { ArrowRight: 39, ArrowUp: 38 }[k] || 0 }),
+      hoch: k => c.ruf("Input.dispatchKeyEvent", { type: "keyUp", key: k, code: k, windowsVirtualKeyCode: { ArrowRight: 39, ArrowUp: 38 }[k] || 0 }),
+      fehler: k => (k || c).ev(`(window.__f || []).concat(...[...document.querySelectorAll("iframe")].map(f => { try { return f.contentWindow.__f || []; } catch (e) { return []; } }))`),
+    };
+    await tu(h);
+    const f = await h.fehler();
+    pruefe("keine Skriptfehler", f.length === 0, f);
+  } finally { await c.ende(); }
+}
+
+async function tasten(h) {
+  await h.auf(2, 1);
+  pruefe("wartet vor dem Schritt", (await h.lies()).z === "bereit", await h.lies());
+  await h.c.taste("ArrowRight");
+  await h.bis(`${RAHMEN}[0].contentWindow.buehne.lauf.z === "lauf"`);
+  let ort = await h.ort();
+  pruefe("Schritt 2 startet", /2-2$/.test(ort) && (await h.lies()).z === "lauf", ort);
+  await h.runter("ArrowRight"); await schlaf(400); await h.hoch("ArrowRight"); await schlaf(150);
+  let a = await h.lies();
+  pruefe("Pfeil bewegt die Figur", a.x > 20, a.x);
+  pruefe("Pfeil blaettert dabei nicht", await h.ort() === ort, await h.ort());
+  await schlaf(200);
+  pruefe("losgelassen steht sie", (await h.lies()).x === a.x, a.x);
+  await h.knopf("stopp"); await schlaf(100);
+  await h.c.taste("ArrowRight"); await schlaf(200);
+  pruefe("kurz nach dem Ende blaettert die Taste nicht", await h.ort() === ort, await h.ort());
+  await h.knopf("start"); await schlaf(200);
+  await h.c.taste("Escape"); await schlaf(200);
+  const x = (await h.lies()).x;
+  await h.c.taste("ArrowRight"); await schlaf(1200);
+  pruefe("nach Esc blaettert sie wieder", await h.ort() !== ort, await h.ort());
+  pruefe("und bewegt nichts", x === 0, x);
+  pruefe("verlassene Folie haelt an", await h.c.ev(`[...document.querySelectorAll("iframe")].every(f => !f.contentWindow.buehne || f.contentWindow.buehne.lauf.z !== "lauf")`), "laeuft noch");
+}
+async function endlos(h) {
+  await h.auf(3, 2);
+  await h.bis(`(${RAHMEN}[0]||{contentWindow:{}}).contentWindow.buehne.lauf.z === "lauf"`);
+  const bilder = await h.c.ev(`new Promise(r => { let n = 0, t0 = performance.now(), m = 0, v = t0; (function f(t) { n++; const j = performance.now(); m = Math.max(m, j - v); v = j; j - t0 < 2000 ? requestAnimationFrame(f) : r({ n, m }); })(); })`);
+  const s = await h.lies();
+  pruefe("Seite bleibt fluessig", bilder.n > 60 && bilder.m < 300, bilder);
+  console.log("   Endlosschleife: " + bilder.n + " Bilder in 2 s, laengste Luecke " + Math.round(bilder.m) + " ms, Programmbild " + s.bild);
+  await h.knopf("stopp"); await schlaf(150);
+  const b = (await h.lies()).bild; await schlaf(200);
+  pruefe("Stopp haelt an", (await h.lies()).z === "ende" && (await h.lies()).bild === b, await h.lies());
+}
+async function frage(h) {
+  await h.auf(4, 2);
+  await h.bis(`!!${RAHMEN}[0].contentWindow.buehne.stand.frage`);
+  await h.c.ev(`${RAHMEN}[0].contentWindow.focus(), ${RAHMEN}[0].contentDocument.querySelector("#frage input").focus()`);
+  const ort = await h.ort();
+  for (const k of ["A", "d", "a", " "]) await h.c.taste(k);
+  pruefe("Tippen blaettert nicht", await h.ort() === ort, await h.ort());
+  await h.c.taste("Enter"); await schlaf(300);
+  pruefe("Antwort kommt an", /^Hallo Ada/.test((await h.lies()).blase || ""), (await h.lies()).blase);
+  // Zwei Buehnen auf einer Folie.
+  await h.auf(5, 2); await h.bis(`${RAHMEN}[0].contentWindow.buehne.lauf.z === "ende"`);
+  pruefe("nur die erste laeuft", (await h.lies(0)).x === 50 && (await h.lies(1)).x === 0, [(await h.lies(0)).x, (await h.lies(1)).x]);
+  await h.c.taste("ArrowRight"); await h.bis(`${RAHMEN}[1].contentWindow.buehne.lauf.z === "ende"`, 3000);
+  pruefe("dann die zweite", (await h.lies(1)).x === 70, (await h.lies(1)).x);
+}
+async function einzeln(h) {
+  await h.auf(6, 1);
+  const x = [];
+  for (let i = 0; i < 4; i++) { await h.c.taste("ArrowRight"); await schlaf(900); x.push((await h.lies()).x); }
+  pruefe("ein Block je Klick", x.join() === "0,10,10,20", x);
+  await h.c.taste("ArrowLeft"); await schlaf(900); await h.c.taste("ArrowLeft"); await schlaf(900);
+  pruefe("Zurueckblaettern stellt den Stand her", (await h.lies()).x === 10, (await h.lies()).x);
+  await h.knopf("weiter").catch(() => {}); await h.knopf("schritt"); await h.knopf("schritt"); await schlaf(200);
+  pruefe("Knopf fuer den Einzelschritt", (await h.lies()).x === 20, (await h.lies()).x);
+}
+async function pult(h) {
+  await h.auf(7, 1);
+  await h.c.taste("n");
+  const p = await h.c.zweites();
+  await p.ev(FEHLER);
+  await h.bis(`${RAHMEN}.length > 0`, 15000, p); await schlaf(1500);
+  await p.taste("ArrowRight");
+  const z = `${RAHMEN}[0].contentWindow.buehne.lauf.z === "lauf"`;
+  pruefe("Pult laeuft", await h.bis(z, 6000, p), await h.lies(0, p).catch(String));
+  pruefe("Saal laeuft mit", await h.bis(z, 6000), await h.lies());
+  pruefe("Bloecke am Pult nicht verdeckt", await p.ev(`getComputedStyle(${RAHMEN}[0]).colorScheme`) === "light", "Farbschema");
+  await schlaf(500); await p.ev(`${RAHMEN}[0].contentWindow.focus()`);
+  await p.ruf("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowUp", code: "ArrowUp", windowsVirtualKeyCode: 38 }); await schlaf(500);
+  await p.ruf("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowUp", code: "ArrowUp", windowsVirtualKeyCode: 38 }); await schlaf(1500);
+  await p.ev(`${RAHMEN}[0].contentDocument.querySelector("[data-tu=pause]").click()`); await schlaf(800);
+  const a = await h.lies(0, p), b = await h.lies();
+  pruefe("gleicher Startwert", a.s === b.s, [a.s, b.s]);
+  pruefe("Tastendruck am Pult wirkt", a.y > 0, a.y);
+  pruefe("Saal zeigt dasselbe wie das Pult", a.n === b.n && JSON.stringify(a.figuren) === JSON.stringify(b.figuren), [a.n, b.n, a.figuren, b.figuren]);
+  if (process.env.BILD) fs.writeFileSync(process.env.BILD, Buffer.from(await p.bild(), "base64"));
+  const f = await h.fehler(p); pruefe("keine Skriptfehler am Pult", f.length === 0, f);
+}
+const alle = { tasten, endlos, frage, einzeln, pult };
+const nur = process.argv.slice(3);
+Promise.all(Object.keys(alle).filter(k => !nur.length || nur.includes(k)).map(k =>
+  mit(alle[k]).catch(e => { schlecht++; console.log("FEHLER " + k + ": " + e.stack.split("\n").slice(0, 3).join(" | ")); })))
+  .then(() => { console.log(gut + " bestanden, " + schlecht + " gescheitert"); process.exit(schlecht ? 1 : 0); });
