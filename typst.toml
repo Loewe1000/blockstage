@@ -1,5 +1,5 @@
 [package]
-name = "blockst-stage"
+name = "blockstage"
 version = "0.1.0"
 entrypoint = "src/lib.typ"
 authors = ["Loewe1000 <@Loewe1000>"]

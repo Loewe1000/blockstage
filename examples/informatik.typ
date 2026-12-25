@@ -3,7 +3,7 @@
 //   bash scripts/beispiele.sh        baut HTML, PDF und Handout nach build/
 //
 #import "@preview/typstage:0.6.0": *
-#import "@preview/blockst-stage:0.1.0": actor, scratch-stage
+#import "@preview/blockstage:0.1.0": actor, scratch-stage
 
 #set text(lang: "de", hyphenate: false)
 #show <ts-slide-number>: none

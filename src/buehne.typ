@@ -274,15 +274,15 @@
   unsupported: "error",
 ) = {
   assert(type(height) == length, message:
-    "blockst-stage: `height` has to be a length such as 330pt, not " + repr(height) + ".")
+    "blockstage: `height` has to be a length such as 330pt, not " + repr(height) + ".")
   assert(speed in (1, 1.0, 0.5, "block"), message:
-    "blockst-stage: `speed` is 1, 0.5 or \"block\", not " + repr(speed) + ".")
+    "blockstage: `speed` is 1, 0.5 or \"block\", not " + repr(speed) + ".")
   assert(seed == auto or type(seed) == int and seed >= 0, message:
-    "blockst-stage: `seed` is a whole number from 0 on, or auto, not " + repr(seed) + ".")
+    "blockstage: `seed` is a whole number from 0 on, or auto, not " + repr(seed) + ".")
   let befehle = if start != none { ((start, "start"),) } + steps
   for b in befehle {
     assert(type(b) == array and b.len() == 2 and type(b.at(0)) == int and b.at(0) >= 1 and b.at(1) in SCHRITTE, message:
-      "blockst-stage: `steps` are pairs of a step number and one of " + SCHRITTE.map(repr).join(", ")
+      "blockstage: `steps` are pairs of a step number and one of " + SCHRITTE.map(repr).join(", ")
       + ", for example `((2, \"start\"), (3, \"stop\"))`, not " + repr(b) + ".")
   }
   let figuren = (hauptfigur(code, figure, x, y, direction, size, visible, name: figure-name),) + actors

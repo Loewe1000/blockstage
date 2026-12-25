@@ -1,12 +1,12 @@
-# blockst-stage
+# blockstage
 
 Scratch-Programme, die auf der Folie laufen: links die Blöcke, gesetzt mit
 [blockst](https://github.com/Loewe1000/blockst), rechts eine Bühne, auf der dasselbe Programm läuft.
-Für Decks mit [typstage](https://github.com/Loewe1000/typstage). Arbeitsname, erster Prototyp.
+Für Decks mit [typstage](https://github.com/Loewe1000/typstage). Erster Prototyp.
 
 ```typ
 #import "@preview/typstage:0.6.0": *
-#import "@preview/blockst-stage:0.1.0": scratch-stage
+#import "@preview/blockstage:0.1.0": scratch-stage
 #show: presentation.with(title: [Schleifen])
 
 == Ein Quadrat

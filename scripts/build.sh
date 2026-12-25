@@ -8,5 +8,5 @@ if command -v rustup >/dev/null; then
   CARGO="$(rustup which cargo)"
 else CARGO=cargo; fi
 "$CARGO" build --release --target wasm32-unknown-unknown --manifest-path rust/Cargo.toml
-cp rust/target/wasm32-unknown-unknown/release/blockst_stage.wasm assets/maschine.wasm
+cp rust/target/wasm32-unknown-unknown/release/blockstage.wasm assets/maschine.wasm
 ls -l assets/maschine.wasm

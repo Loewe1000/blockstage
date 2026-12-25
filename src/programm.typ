@@ -10,7 +10,7 @@
 #let quelltext(code) = {
   let t = if type(code) == content and code.func() == raw { code.text } else { code }
   assert(type(t) == str, message:
-    "blockst-stage: the program is Scratch text, as a string or a raw block, not " + str(type(t)) + ".")
+    "blockstage: the program is Scratch text, as a string or a raw block, not " + str(type(t)) + ".")
   t
 }
 
@@ -71,7 +71,7 @@
 /// muss: Tasten, Maus, Fragen, und was uebersprungen wird.
 #let pruefen(last, language, unsupported) = {
   assert(unsupported in ("error", "skip"), message:
-    "blockst-stage: `unsupported` is \"error\" or \"skip\", not " + repr(unsupported) + ".")
+    "blockstage: `unsupported` is \"error\" or \"skip\", not " + repr(unsupported) + ".")
   let r = json(maschine.pruefen(bytes(json.encode(last))))
   let s = satz(language)
   let zeilen = r.fehler.map(f => {
@@ -81,7 +81,7 @@
     wo + (s.at(f.art))(f.text)
   })
   if zeilen.len() > 0 and unsupported == "error" {
-    panic("blockst-stage: " + s.kopf + "\n" + zeilen.map(z => "  - " + z).join("\n") + "\n  " + s.trotzdem)
+    panic("blockstage: " + s.kopf + "\n" + zeilen.map(z => "  - " + z).join("\n") + "\n  " + s.trotzdem)
   }
   r.uebersprungen = zeilen
   r
@@ -90,7 +90,7 @@
 /// `still` auf das, was die Maschine versteht.
 #let bis(still) = {
   if still == auto { none } else if type(still) in (int, float) { (sekunden: still) } else if type(still) == dictionary and still.keys() == ("blocks",) { (bloecke: still.blocks) } else {
-    panic("blockst-stage: `still` is auto, a time in seconds such as 2.5, or (blocks: 12), not " + repr(still) + ".")
+    panic("blockstage: `still` is auto, a time in seconds such as 2.5, or (blocks: 12), not " + repr(still) + ".")
   }
 }
 

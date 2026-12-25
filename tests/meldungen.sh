@@ -5,7 +5,7 @@ set -uo pipefail
 P="$1"; T="build/meldungen"; mkdir -p "$T"; schlecht=0; n=0
 fall() {
   n=$((n + 1)); local q="$T/$n.typ"
-  { echo '#import "@preview/blockst-stage:0.1.0": *'
+  { echo '#import "@preview/blockstage:0.1.0": *'
     printf '#scratch-still(language: "de", %s "%s")\n' "$2" "$3"; } > "$q"
   local aus; aus="$(typst compile "$q" "$T/$n.pdf" --root . --package-path "$P" 2>&1)"
   if ! grep -qF -- "$1" <<<"$aus"; then

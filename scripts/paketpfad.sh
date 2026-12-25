@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 QUELLE="${TYPSTAGE:-$HOME/Library/Application Support/typst/packages/schule/typstage/0.6.0}"
 P=build/pakete/preview
-mkdir -p "$P/typstage" "$P/blockst-stage"
+mkdir -p "$P/typstage" "$P/blockstage"
 ln -sfn "$QUELLE" "$P/typstage/0.6.0"
-ln -sfn "$PWD" "$P/blockst-stage/0.1.0"
+ln -sfn "$PWD" "$P/blockstage/0.1.0"
 echo "$PWD/build/pakete"

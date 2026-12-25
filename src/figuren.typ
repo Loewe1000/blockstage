@@ -13,10 +13,10 @@
 /// should face right.
 #let costume(source, width: 48, round: false, name: none) = {
   assert(type(source) in (str, bytes), message:
-    "blockst-stage: costume() takes the file itself, not " + str(type(source))
+    "blockstage: costume() takes the file itself, not " + str(type(source))
     + ". Write `costume(read(\"figure.svg\"))` or `costume(read(\"figure.png\", encoding: none))`.")
   if type(source) == str and not source.contains("<svg") {
-    panic("blockst-stage: costume(\"" + source + "\") is no SVG text. For a file, write `costume(read(\"…\"))`; "
+    panic("blockstage: costume(\"" + source + "\") is no SVG text. For a file, write `costume(read(\"…\"))`; "
       + "for a built-in one, pass `costumes." + source + "` or just its name to `figure`.")
   }
   let daten = if type(source) == str { bytes(source) } else { source }
@@ -56,12 +56,12 @@
   l.enumerate().map(((i, k)) => {
     let k = if type(k) == str {
       assert(k in costumes, message:
-        "blockst-stage: there is no built-in figure \"" + k + "\". There are: " + costumes.keys().join(", ")
+        "blockstage: there is no built-in figure \"" + k + "\". There are: " + costumes.keys().join(", ")
         + ". For a file of your own, write `costume(read(\"…\"))`.")
       costumes.at(k)
     } else {
       assert(ist-kostuem(k), message:
-        "blockst-stage: `figure` takes a name, a costume(…) or a list of them, not " + str(type(k)) + ".")
+        "blockstage: `figure` takes a name, a costume(…) or a list of them, not " + str(type(k)) + ".")
       k
     }
     if k.name == none { k.name = "Kostüm" + str(i + 1) }
@@ -87,7 +87,7 @@
 ) = {
   let dreh = ("all around": "rundum", "left-right": "links-rechts", "don't rotate": "fest")
   assert(rotation in dreh, message:
-    "blockst-stage: `rotation` is one of " + dreh.keys().map(repr).join(", ") + ", not " + repr(rotation) + ".")
+    "blockstage: `rotation` is one of " + dreh.keys().map(repr).join(", ") + ", not " + repr(rotation) + ".")
   (name: name, code: code, kostueme: kostueme-lesen(figure), x: x, y: y, richtung: direction,
     groesse: size, sichtbar: visible, dreh: dreh.at(rotation))
 }

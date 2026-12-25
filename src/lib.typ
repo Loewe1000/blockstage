@@ -1,4 +1,4 @@
-// blockst-stage: Scratch-Programme aus Blockst auf typstage-Folien ausfuehren.
+// blockstage: Scratch-Programme aus Blockst auf typstage-Folien ausfuehren.
 //
 // Hier steht alles, was das Paket nach aussen gibt.
 
