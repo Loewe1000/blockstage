@@ -63,6 +63,16 @@ pub enum Aus {
     Welt(Sinn),
     /// Haelt jemand das Geraet gerade so?
     Lage(String),
+    // Listen. Gezaehlt wird ab 1; statt der Zahl geht auch ein Wort wie "letztes".
+    Element(usize, Box<Aus>),
+    /// Dasselbe, und das Element ist danach weg.
+    Nimm(usize, Box<Aus>),
+    Position(usize, Box<Aus>),
+    Lang(usize),
+    Hat(usize, Box<Aus>),
+    Ganz(usize),
+    HintergrundNr,
+    HintergrundName,
 }
 
 #[derive(Clone, Debug)]
@@ -72,6 +82,8 @@ pub enum Spiele { BisZumEnde, Nebenher, Immer }
 
 #[derive(Clone, Copy, Debug)]
 pub enum Ziel { Maus, Zufall, Figur(usize) }
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Effekt { Farbe, Helligkeit, Durchsicht }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum StiftTeil { Farbe, Saettigung, Helligkeit, Durchsicht }
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -116,6 +128,24 @@ pub enum Tu {
     StoppAlles,
     StoppDieses,
     StoppAndere,
+    /// Klon von einer Figur, oder von dem, der es sagt.
+    Klone(Option<usize>),
+    KlonWeg,
+    Effekt(Effekt, Aus, bool),
+    EffekteAus,
+    /// Um so viele Ebenen nach vorn.
+    Ebenen(Aus),
+    /// `None`: das naechste. Dazu: auf die Skripte warten?
+    Hintergrund(Option<Aus>, bool),
+    Dazu(usize, Aus),
+    Streiche(usize, Aus),
+    Leere(usize),
+    Fuege(usize, Aus, Aus),
+    Ersetze(usize, Aus, Aus),
+    Kehre(usize),
+    ListeZeigen(usize, bool),
+    /// Aus der innersten Schleife hinaus. Hat sie einen Zaehler?
+    Raus(bool, usize),
     Rufe(usize, Vec<Aus>),
     // Calliope
     /// Wert, Millisekunden je Spalte, Zahl?
@@ -178,6 +208,9 @@ pub enum Kopf {
     Dauer,
     Druck(String),
     Geste(String),
+    /// Ein Klon entsteht.
+    Klon,
+    Hintergrund(usize),
 }
 
 pub struct Skript { pub figur: usize, pub kopf: Kopf, pub start: usize }
@@ -203,6 +236,10 @@ pub struct Programm {
     pub prozeduren: Vec<usize>,
     pub figuren: Vec<FigurDef>,
     pub variablen: Vec<(String, Wert, bool)>,
+    /// Variablen, die jede Figur und jeder Klon fuer sich hat.
+    pub eigen: Vec<bool>,
+    pub listen: Vec<(String, Vec<Wert>, bool)>,
+    pub hintergruende: Vec<String>,
     pub nachrichten: Vec<String>,
     pub fehler: Vec<Fehler>,
     pub tasten: Vec<String>,
@@ -265,7 +302,23 @@ struct Bauer<'a> {
     gezaehlt: u32,
     /// Variablen, die von selbst nicht angezeigt werden.
     stumm: Vec<usize>,
+    /// Offene Schleifen: Zaehler?, Abbrueche, Fortsetzungen.
+    offen: Vec<(bool, Vec<usize>, Vec<usize>)>,
 }
+
+/// Wo im Block einer Liste ihr Name steht.
+fn listenplatz(id: &str) -> Option<usize> {
+    Some(match id {
+        "DATA_INSERTATLIST" => 2,
+        "DATA_ADDTOLIST" | "DATA_DELETEOFLIST" | "DATA_REPLACEITEMOFLIST" | "DATA_ITEMOFLIST" | "DATA_ITEMNUMOFLIST" => 1,
+        "DATA_DELETEALLOFLIST" | "DATA_LENGTHOFLIST" | "DATA_LISTCONTAINSITEM" | "DATA_SHOWLIST" | "DATA_HIDELIST"
+            | "lists_index_get" | "lists_index_set" | "lists_length" => 0,
+        "pxt_controls_for_of" => 1,
+        i if i.starts_with("array_") => 0,
+        _ => return None,
+    })
+}
+
 
 /// Einen Block so aufschreiben, wie er im Quelltext stehen koennte.
 pub fn als_text(b: &J) -> String {
@@ -318,6 +371,12 @@ fn signatur(b: &J, ohne_erstes: bool) -> String {
     w.join(" ")
 }
 
+/// `(Liste :: list)` ohne den Zusatz, der nur die Farbe sagt.
+fn ohne_art(s: &str) -> &str { s.split(" ::").next().unwrap_or(s).trim() }
+fn listenname(e: &J) -> String {
+    let n = e.get("nested");
+    if n.ist_null() { e.get("value").str().trim().into() } else { worte(n) }
+}
 fn fest_text(s: &str) -> Aus { Aus::Fest(Wert::Text(s.into())) }
 
 impl Bauer<'_> {
@@ -330,6 +389,24 @@ impl Bauer<'_> {
         self.p.variablen.push((name.into(), Wert::Zahl(0.0), false));
         self.gesetzt.push(false);
         self.p.variablen.len() - 1
+    }
+    fn liste(&self, name: &str) -> Option<usize> { self.p.listen.iter().position(|l| l.0 == name) }
+    /// Die Liste, von der dieser Block handelt. Es gibt sie, denn `finde_listen` war schon da.
+    fn block_liste(&mut self, id: &str, e: &[&J]) -> usize {
+        let n = listenplatz(id).and_then(|i| e.get(i)).map(|e| listenname(e)).unwrap_or_default();
+        self.liste(&n).unwrap_or(0)
+    }
+    /// Jede Liste, von der ein Block handelt. Ein blosses `(Liste)` ist erst
+    /// danach von einer Variablen zu unterscheiden.
+    fn finde_listen(&mut self, b: &J) {
+        let id = b.get("id").str();
+        let e = eingaben(b);
+        let mut namen = vec![];
+        if let Some(x) = listenplatz(id).and_then(|i| e.get(i)) { namen.push(listenname(x)); }
+        if id == "variables_set" && e.get(1).is_some_and(|x| matches!(x.get("nested").get("id").str(), "lists_create_empty" | "lists_create_with")) { namen.push(listenname(e[0])); }
+        for n in namen { if self.liste(&n).is_none() { self.p.listen.push((n, vec![], false)); } }
+        for x in e { if !x.get("nested").ist_null() { self.finde_listen(x.get("nested")); } }
+        for k in ["body", "else-ifs", "else-body"] { for x in b.get(k).liste() { self.finde_listen(x); } }
     }
     fn nachricht(&mut self, name: &str) -> usize {
         let n = klein(name);
@@ -482,6 +559,14 @@ impl Bauer<'_> {
                 }
             }
             "DATA_VARIABLE" | "argument_reporter_string_number" | "argument_reporter_boolean" => self.name(&worte(b)),
+            "DATA_ITEMOFLIST" => { let l = self.block_liste(id, &e); Aus::Element(l, a!(0)) }
+            "DATA_ITEMNUMOFLIST" => { let l = self.block_liste(id, &e); Aus::Position(l, a!(0)) }
+            "DATA_LENGTHOFLIST" => Aus::Lang(self.block_liste(id, &e)),
+            "DATA_LISTCONTAINSITEM" => { let l = self.block_liste(id, &e); Aus::Hat(l, a!(1)) }
+            "LOOKS_BACKDROPNUMBERNAME" => if klein(&self.wahl(e.first())) == "name" { Aus::HintergrundName } else { Aus::HintergrundNr },
+            "SENSING_OF_BACKDROPNUMBER" => Aus::HintergrundNr,
+            "SENSING_OF_BACKDROPNAME" => Aus::HintergrundName,
+            "unrecognized" if e.is_empty() && self.liste(ohne_art(&worte(b))).is_some() => self.name(ohne_art(&worte(b))),
             // Ein Name ohne Platzhalter: Variable oder Parameter.
             "unrecognized" if e.is_empty() && !worte(b).is_empty()
                 && (b.get("category").str() == "variables" || self.params.contains(&worte(b))) => self.name(&worte(b)),
@@ -492,6 +577,7 @@ impl Bauer<'_> {
 
     fn name(&mut self, n: &str) -> Aus {
         if let Some(i) = self.params.iter().rposition(|p| p == n) { return Aus::Param(i); }
+        if let Some(l) = self.liste(n) { return Aus::Ganz(l); }
         let v = self.var(n);
         self.gelesen.push((v, self.figur, self.zeile));
         Aus::Var(v)
@@ -509,22 +595,31 @@ impl Bauer<'_> {
 
     fn folge(&mut self, l: &[J]) { for b in l { self.anweisung(b); } }
 
-    /// Bedingung `c` mit den beiden Zweigen von `b`.
+    /// Bedingung `c` mit den Zweigen von `b`. `else-ifs` sind die weiteren
+    /// Bedingungen von MakeCode und jwinf; sie sind keine eigenen Bloecke und
+    /// darum ohne Zeile.
     fn falls(&mut self, b: &J, c: Aus) {
+        let zeile = self.zeile;
         let kopf = self.op(Tu::Falls(c.clone(), 0));
+        let mut offen = (kopf, c);
+        let mut spruenge = vec![];
         self.folge(b.get("body").liste());
+        for z in b.get("else-ifs").liste() {
+            spruenge.push(self.still(Tu::Sprung(0)));
+            let hier = self.hier();
+            self.p.ops[offen.0].tu = Tu::Falls(offen.1, hier);
+            self.zeile = zeile;
+            let c = self.eingabe(eingaben(z).first());
+            offen = (self.still(Tu::Falls(c.clone(), 0)), c);
+            self.folge(z.get("body").liste());
+        }
         let sonst = b.get("else-body").liste();
-        let ziel = if sonst.is_empty() {
-            self.hier()
-        } else {
-            let s = self.still(Tu::Sprung(0));
-            let z = self.hier();
-            self.folge(sonst);
-            let ende = self.hier();
-            self.p.ops[s].tu = Tu::Sprung(ende);
-            z
-        };
-        self.p.ops[kopf].tu = Tu::Falls(c, ziel);
+        if !sonst.is_empty() { spruenge.push(self.still(Tu::Sprung(0))); }
+        let hier = self.hier();
+        self.p.ops[offen.0].tu = Tu::Falls(offen.1, hier);
+        self.folge(sonst);
+        let ende = self.hier();
+        for s in spruenge { self.p.ops[s].tu = Tu::Sprung(ende); }
     }
 
     fn anweisung(&mut self, b: &J) {
@@ -624,6 +719,49 @@ impl Bauer<'_> {
                     _ => { self.klage("auswahl", w); Tu::StoppDieses }
                 }
             }
+            "CONTROL_CREATECLONEOF" => {
+                let w = self.wahl(e.first());
+                match klein(&w).as_str() {
+                    "mir selbst" | "myself" => Tu::Klone(None),
+                    _ => Tu::Klone(self.figur_namens(&w)),
+                }
+            }
+            "CONTROL_DELETETHISCLONE" => Tu::KlonWeg,
+            "LOOKS_CHANGEEFFECTBY" | "LOOKS_SETEFFECTTO" => {
+                let w = self.wahl(e.first());
+                let t = match klein(&w).as_str() {
+                    "farbe" | "color" => Effekt::Farbe,
+                    "helligkeit" | "brightness" => Effekt::Helligkeit,
+                    "durchsichtigkeit" | "ghost" => Effekt::Durchsicht,
+                    _ => { self.klage("effekt", w); Effekt::Farbe }
+                };
+                Tu::Effekt(t, a!(1), id == "LOOKS_CHANGEEFFECTBY")
+            }
+            "LOOKS_CLEARGRAPHICEFFECTS" => Tu::EffekteAus,
+            "LOOKS_GOTOFRONTBACK" => {
+                let w = klein(&self.wahl(e.first()));
+                let vorn = w.starts_with("vorder") || w.starts_with("front");
+                if !vorn && !w.starts_with("hinter") && !w.starts_with("back") { self.klage("auswahl", w); }
+                Tu::Ebenen(Aus::Fest(Wert::Zahl(if vorn { 1e9 } else { -1e9 })))
+            }
+            "LOOKS_GOFORWARDBACKWARDLAYERS" => {
+                let zahl = e.iter().position(|x| x.get("shape").str() != "dropdown").unwrap_or(0);
+                let w = klein(&self.wahl(e.get(1 - zahl.min(1))));
+                let v = if w.contains("vorn") || w == "forward" { 1.0 } else if w.contains("hinten") || w == "backward" { -1.0 } else { self.klage("auswahl", w); 1.0 };
+                Tu::Ebenen(Aus::Bin(Rechne::Mal, Box::new(a!(zahl)), Box::new(Aus::Fest(Wert::Zahl(v)))))
+            }
+            "LOOKS_NEXTBACKDROP_BLOCK" => { self.hintergrund(""); Tu::Hintergrund(None, false) }
+            "LOOKS_SWITCHBACKDROPTO" | "LOOKS_SWITCHBACKDROPTOANDWAIT" => {
+                let k = a!(0);
+                self.hintergrund(if let Aus::Fest(Wert::Text(t)) = &k { t } else { "" });
+                Tu::Hintergrund(Some(k), id == "LOOKS_SWITCHBACKDROPTOANDWAIT")
+            }
+            "DATA_ADDTOLIST" => { let l = self.block_liste(id, &e); Tu::Dazu(l, a!(0)) }
+            "DATA_DELETEOFLIST" => { let l = self.block_liste(id, &e); Tu::Streiche(l, a!(0)) }
+            "DATA_DELETEALLOFLIST" => Tu::Leere(self.block_liste(id, &e)),
+            "DATA_INSERTATLIST" => { let l = self.block_liste(id, &e); let w = a!(0); Tu::Fuege(l, a!(1), w) }
+            "DATA_REPLACEITEMOFLIST" => { let l = self.block_liste(id, &e); let n = a!(0); Tu::Ersetze(l, n, a!(2)) }
+            "DATA_SHOWLIST" | "DATA_HIDELIST" => Tu::ListeZeigen(self.block_liste(id, &e), id == "DATA_SHOWLIST"),
             "CONTROL_REPEAT" => {
                 let n = a!(0);
                 self.still(Tu::Wiederhole(n));
@@ -665,6 +803,15 @@ impl Bauer<'_> {
             _ => { self.klage("fehlt", als_text(b)); return; }
         };
         self.op(tu);
+    }
+
+    /// Gibt es dieses Buehnenbild? Nummern und Woerter wie "naechstes" pruefen sich beim Laufen.
+    fn hintergrund(&mut self, name: &str) -> Option<usize> {
+        let k = klein(name);
+        let i = self.p.hintergruende.iter().position(|h| klein(h) == k);
+        let frei = k.is_empty() || k.parse::<f64>().is_ok() || rueckt(&k).is_some();
+        if self.p.hintergruende.is_empty() || i.is_none() && !frei { self.klage("hintergrund", name.into()); }
+        i
     }
 
     fn ist_kopf(b: &J) -> bool { b.get("shape").str().contains("hat") }
@@ -731,6 +878,11 @@ impl Bauer<'_> {
                     let w = self.wahl(e.first());
                     Some(Kopf::Nachricht(self.nachricht(&w)))
                 }
+                "CONTROL_STARTASCLONE" => Some(Kopf::Klon),
+                "EVENT_WHENBACKDROPSWITCHESTO" => {
+                    let w = self.wahl(e.first());
+                    self.hintergrund(&w).map(Kopf::Hintergrund)
+                }
                 _ if Self::ist_kopf(kopf) => { self.klage("fehlt", als_text(kopf)); None }
                 // Kein Kopfblock im ganzen Text: Dann ist das Stueck das
                 // Programm. Neben Skripten mit Kopf liegt es lose herum wie
@@ -748,6 +900,16 @@ impl Bauer<'_> {
     }
 }
 
+/// Woerter im Auswahlfeld fuer Buehnenbilder; 0 heisst zufaellig.
+pub fn rueckt(k: &str) -> Option<i32> {
+    Some(match k {
+        "nächstes bühnenbild" | "next backdrop" => 1,
+        "vorheriges bühnenbild" | "previous backdrop" => -1,
+        "zufälliges bühnenbild" | "random backdrop" => 0,
+        _ => return None,
+    })
+}
+
 pub fn wert(j: &J) -> Wert {
     match j {
         J::Zahl(z) => Wert::Zahl(*z),
@@ -761,7 +923,7 @@ pub fn baue(q: &J) -> Programm {
     let mut b = Bauer {
         p: Programm::default(), figur: 0,
         namen: figuren.iter().map(|f| f.get("name").str().to_string()).collect(),
-        procs: vec![], params: vec![], gesetzt: vec![], gelesen: vec![], zeile: 0, quelle: q, gezaehlt: 0, stumm: vec![],
+        procs: vec![], params: vec![], gesetzt: vec![], gelesen: vec![], zeile: 0, quelle: q, gezaehlt: 0, stumm: vec![], offen: vec![],
         befehle: q.get("befehle").objekt().iter().map(|(k, v)| (klein(k).split_whitespace().collect::<Vec<_>>().join(" "), v.str().into())).collect(),
     };
     b.p.jwinf = q.get("jwinf").bool(false);
@@ -788,11 +950,14 @@ pub fn baue(q: &J) -> Programm {
             }).collect(),
         });
     }
+    b.p.hintergruende = q.get("hintergruende").liste().iter().map(|h| h.str().into()).collect();
     for (n, w) in b.quelle.get("variablen").objekt() {
+        if let J::Liste(l) = w { b.p.listen.push((n.clone(), l.iter().map(wert).collect(), false)); continue; }
         let i = b.var(n);
         b.gesetzt[i] = true;
         b.p.variablen[i].1 = wert(w);
     }
+    if !b.p.nepo { for f in figuren { for x in f.get("baum").liste() { b.finde_listen(x); } } }
     for (i, f) in figuren.iter().enumerate() {
         b.figur = i;
         if b.p.jwinf { b.jw_programm(f.get("baum").liste()) } else if b.p.nepo { b.np_programm(f.get("baum").liste()) } else if b.p.geraet { b.mc_programm(f.get("baum").liste()) } else { b.figur(f.get("baum").liste()) }
@@ -813,8 +978,13 @@ pub fn baue(q: &J) -> Programm {
     for (i, v) in b.p.variablen.iter_mut().enumerate() {
         v.2 = if anzeige.ist_null() { b.gesetzt[i] && !b.stumm.contains(&i) } else { anzeige.liste().iter().any(|a| a.str() == v.0) };
     }
+    for l in b.p.listen.iter_mut() { l.2 = anzeige.ist_null() || anzeige.liste().iter().any(|a| a.str() == l.0); }
+    b.p.eigen = b.p.variablen.iter().map(|v| q.get("eigen").liste().iter().any(|e| e.str() == v.0)).collect();
+    for e in q.get("eigen").liste() {
+        if !b.p.variablen.iter().any(|v| v.0 == e.str()) { (b.figur, b.zeile) = (0, 0); b.klage("eigen", e.str().into()); }
+    }
     for a in anzeige.liste() {
-        if !b.p.variablen.iter().any(|v| v.0 == a.str()) {
+        if !b.p.variablen.iter().any(|v| v.0 == a.str()) && b.liste(a.str()).is_none() {
             b.figur = 0;
             b.zeile = 0;
             b.klage("anzeige", a.str().into());

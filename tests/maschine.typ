@@ -82,6 +82,40 @@
   gleich("Rekursion", var("Wenn die grüne Flagge angeklickt\nFak (5)\n\nDefiniere Fak (k)\nfalls <(k) < (2)> , dann\n  setze [f v] auf (1)\nsonst\n  Fak ((k) - (1))\n  setze [f v] auf ((f) * (k))\nende"), (f: "120"))
   gleich("Endlose Rekursion wird abgebrochen", scratch-result("Wenn die grüne Flagge angeklickt\nTief (1)\n\nDefiniere Tief (k)\nTief ((k) + (1))", language: "de", still: 100).running, false)
 
+  // ── Klone ──
+  let F = "Wenn die grüne Flagge angeklickt\n"
+  let K = "\n\nWenn ich als Klon entstehe\n"
+  let drei = F + "wiederhole (3) mal\n  ändere [nr v] um (1)\n  erzeuge Klon von [mir selbst v]\n  ändere x um (10)\nende"
+  gleich("Klone erben Ort und Zustand", lauf(drei + K + "ändere y um (5)").clones.map(c => (c.x, c.y)), ((0, 5), (10, 5), (20, 5)))
+  gleich("Das Original bleibt", lauf(drei + K + "verstecke dich").figures.map(f => (f.x, f.visible)), ((30, true),))
+  gleich("Klon löscht sich", lauf(F + "erzeuge Klon von [mir selbst v]\nwarte (0.1) Sekunden\nerzeuge Klon von [mir selbst v]" + K + "warte (0.2) Sekunden\nlösche diesen Klon", still: 0.25).clones.len(), 1)
+  gleich("Das Original lässt sich so nicht löschen", ort(lauf("lösche diesen Klon\nändere x um (1)")), (1, 0, 90))
+  gleich("Höchstens 300 Klone wie in Scratch", lauf(F + "wiederhole (400) mal\n  erzeuge Klon von [mir selbst v]\nende").clones.len(), 300)
+  gleich("Klon einer anderen Figur", lauf("erzeuge Klon von [B v]", actors: (actor("B", x: 40, code: "Wenn ich als Klon entstehe\nändere x um (1)"),)).clones.map(c => (c.of, c.x)), (("B", 41),))
+  let nummer = drei + K + "setze x auf ((nr) * (10))\nwarte (0.5) Sekunden\nändere x um ((nr) * (10))"
+  gleich("Eine Variable gilt für alle", lauf(nummer).clones.map(c => c.x), (40, 50, 60))
+  gleich("Mit `local` hat jeder Klon seine eigene", lauf(nummer, local: ("nr",)).clones.map(c => c.x), (20, 40, 60))
+  gleich("Klone lassen sich berühren", var(F + "erzeuge Klon von [B v]\nwarte (0.2) Sekunden\nfalls <wird [B v] berührt?> , dann\n  setze [t v] auf (1)\nende", actors: (actor("B", x: 200, code: "Wenn ich als Klon entstehe\nsetze x auf (0)"),)), (t: "1"))
+  gleich("Klone empfangen Nachrichten", var(drei + "\nsende [los v] an alle und warte\n\nWenn ich [los v] empfange\nändere [n v] um (1)").n, "4")
+  gleich("Stoppe alles nimmt die Klone weg", lauf(drei + "\nwarte (0.1) Sekunden\nstoppe [alles v]").clones.len(), 0)
+  gleich("Derselbe Startwert, dieselben Klone", ..range(2).map(_ => lauf(drei + K + "gehe zu x: (Zufallszahl von (-99) bis (99)) y: (0)", seed: 5).clones.map(c => c.x)))
+
+  // ── Listen ──
+  let L = lauf("lösche alles aus [L v]\nfüge [a] zu [L v] hinzu\nfüge [b] zu [L v] hinzu\nfüge [c] bei (1) in [L v] ein\nersetze Element (2) von [L v] durch [X]\nsetze [e v] auf (Element (3) von [L v])\nsetze [n v] auf (Nummer von [x] in [L v])\nsetze [l v] auf (Länge von [L v])\nsetze [g v] auf (L)\nfalls <[L v] enthält [B] ?> , dann\n  setze [h v] auf (1)\nende\nsetze [weg v] auf (Element (9) von [L v])")
+  gleich("Liste ändern", L.lists, (L: ("c", "X", "b")))
+  gleich("Liste lesen", L.variables, (e: "b", n: "2", l: "3", g: "cXb", h: "1", weg: ""))
+  gleich("Startwert einer Liste", lauf("lösche (2) aus [L v]", variables: (L: (1, 2, 3))).lists, (L: ("1", "3")))
+  gleich("Letztes Element", lauf("lösche [letztes v] aus [L v]", variables: (L: (1, 2, 3))).lists, (L: ("1", "2")))
+  gleich("Maximum", var("setze [i v] auf (1)\nwiederhole (Länge von [L v]) mal\n  falls <(Element (i) von [L v]) > (max)> , dann\n    setze [max v] auf (Element (i) von [L v])\n  ende\n  ändere [i v] um (1)\nende", variables: (L: (3, 12, 9))).max, "12")
+
+  // ── Bühnenbild ──
+  let bild(n) = costume("<svg xmlns='http://www.w3.org/2000/svg' width='4' height='3'></svg>", name: n)
+  let bilder = (bild("Tag"), bild("Nacht"))
+  gleich("Nächstes Bühnenbild", lauf("wechsle zum nächsten Bühnenbild", backdrops: bilder).backdrop, 2)
+  gleich("Wenn das Bühnenbild wechselt", var(F + "wechsle zu Bühnenbild [Nacht v]\n\nWenn das Bühnenbild zu [Nacht v] wechselt\nsetze [n v] auf (1)", backdrops: bilder), (n: "1"))
+
+  gleich("Gezählte Blöcke", lauf("gehe (1) er Schritt\ngehe (1) er Schritt").blocks, 2)
+
   // ── Operatoren ──
   let op(t, ..a) = var("setze [a v] auf " + t, ..a).a
   gleich("Rechnen", op("(((2) + (3)) * ((7) - (4)))"), "15")

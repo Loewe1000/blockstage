@@ -76,6 +76,16 @@
   })
 }
 
+/// Was als `backdrops` angegeben werden darf: eines oder mehrere.
+#let hintergruende-lesen(b) = {
+  let l = if type(b) == array { b } else { (b,) }
+  l.enumerate().map(((i, h)) => {
+    assert(ist-kostuem(h), message:
+      "blockstage: `backdrops` takes `costume(read(\"forest.svg\"), name: \"forest\")` or a list of them, not " + repr(type(h)) + ".")
+    h + (name: if h.name == none { "Bühnenbild" + str(i + 1) } else { h.name })
+  })
+}
+
 /// A figure on the stage besides the one whose blocks are shown.
 ///
 /// `code` is Scratch text like the main program's, or `none` for a figure that

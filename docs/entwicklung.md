@@ -52,10 +52,14 @@ Eingaben noch Knöpfe. `embed` mit einem eigenen Rahmen kann beides.
 3. Aufrufe eigener Blöcke ohne `call` erkennen, wenn die Definition im Text steht.
 4. Eine Definition als eigenes Skript setzen, auch wenn sie nicht vorn steht.
 5. Parameter im Rumpf rosa statt orange setzen.
-6. Blockly und jwinf: »wiederhole solange <…>« ohne Auswahlfeld und »sonst falls« erkennen; »setze Farbe RGB (…)«;
+6. Blockly und jwinf: »wiederhole solange <…>« ohne Auswahlfeld erkennen; »sonst falls« wie unter 8; »setze Farbe RGB (…)«;
    Aufgabenblöcke wie »hebe Murmel auf« farbig statt grau setzen.
 7. Open Roberta: Nummern für die Blöcke im Baum wie bei den anderen Sprachen; dieselbe Alternativbeschreibung im Bild.
-8. MakeCode: »ansonsten wenn«, »spiele Ton … für … Schlag« und »runde« erkennen; Ereignisblöcke mit Abstand setzen.
+8. MakeCode: »ansonsten wenn«. Der Baum braucht dafür am `controls_if` das Feld `else-ifs`, eine Liste von Zweigen mit
+   `parts` (Bedingung) und `body`; nummeriert wird Rumpf, weitere Zweige, `else-body`. blockstage führt das schon aus,
+   `tests/calliope.typ` prüft es, sobald Blockst das Feld liefert. Dann den Fall »ansonsten wenn« in
+   `tests/meldungen.sh` streichen.
+9. MakeCode: Funktionen mit Namen und `Array von (1) (2)`; »spiele Ton … für … Schlag« und »runde« erkennen; Ereignisblöcke mit Abstand setzen.
 
 **typstage**
 1. Ein Rückweg vom Saal zum Pult für `bridge`-Rahmen.

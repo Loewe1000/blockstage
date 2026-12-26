@@ -39,7 +39,9 @@ Wichtige Angaben für `scratch-stage`:
 | `seed` | fester Startwert für Zufallszahlen |
 | `speed` | `"slow"`, `"medium"` (Block für Block) oder `"full"` (wie Scratch); `auto` nimmt für kurze Programme `"medium"`, für lange, endlose und gesteuerte `"full"` |
 | `position` | `true` zeigt x, y und Richtung der Figur auf der Bühne |
-| `variables`, `monitors` | Startwerte und angezeigte Variablen |
+| `variables`, `monitors` | Startwerte und angezeigte Variablen und Listen |
+| `local` | Variablen, die jede Figur und jeder Klon für sich hat |
+| `backdrops` | Bühnenbild aus `costume(..)` oder eine Liste davon |
 | `height`, `stage-width` | Größe; mehrere Skripte stehen nebeneinander, wenn sie so größer werden |
 | `unsupported` | `"error"` oder `"skip"` |
 | `name` | nur nötig bei zwei Bühnen auf einer Folie |
@@ -91,10 +93,13 @@ Der Text ist der von Blocksts `makecode`. Start, Tempo, Einzelschritt, `still`, 
 - Die Knöpfe A und B und die Kontakte P0 bis P3 lassen sich anklicken, A und B auch mit den Tasten `a` und `b`.
   Wie am Gerät zählt ein Druck beim Loslassen. Bewegungen und Fühler, die das Programm benutzt, stehen als Knopf
   und Regler unter dem Calliope.
+- Arrays beginnen wie in MakeCode bei 0. Sie entstehen mit `setze [liste v] auf (leeres Array)` und
+  `(liste) füge Wert (5) am Ende hinzu`; Startwerte gehen über `variables: (liste: (3, 1, 4))`.
 - Geht: LED-Matrix, Laufschrift, Symbole, Pfeile, Säulendiagramm, RGB-LEDs, Töne und Melodien, Pausen, alle
-  Schleifen, Bedingungen, Variablen, Rechnen, Texte, Schütteln und Neigen, Temperatur, Licht, Lautstärke,
+  Schleifen samt »abbrechen« und »fortsetzen«, Bedingungen, Variablen, Arrays, Rechnen, Texte, Schütteln und Neigen, Temperatur, Licht, Lautstärke,
   Beschleunigung.
-- Geht nicht: Funk, Motoren, Servos, Grove-Sensoren, Funktionen, Listen, »abbrechen«, »ansonsten wenn«.
+- Geht nicht: Funk, Motoren, Servos, Grove-Sensoren, Funktionen. »ansonsten wenn« kann Blockst 0.4.1 noch nicht setzen;
+  stattdessen im »ansonsten« ein neues »wenn« beginnen.
 - Wer das Gerät schüttelt oder neigt, sieht es sich bewegen.
 - Töne laufen nach der Uhr, auch wenn die Blöcke langsam oder einzeln drankommen.
 - Der Ton kommt nur aus dem Fenster für den Beamer, nicht vom Pult. Der Browser gibt ihn frei, sobald dort einmal
@@ -190,11 +195,17 @@ gehe
 
 Geht: Bewegung, Drehen, Position, Rand und Abprallen, Stift und Stempel, sagen und denken, Kostüme, Größe,
 warten, Schleifen, Bedingungen, Nachrichten, Tasten, Maus, fragen, Stoppuhr, Variablen, Operatoren, Zufall,
-eigene Blöcke mit Eingaben, mehrere Skripte und Figuren zugleich.
+eigene Blöcke mit Eingaben, mehrere Skripte und Figuren zugleich, Klone, Listen, Ebenen, Bühnenbilder,
+Grafikeffekte (Farbe, Helligkeit, Durchsichtigkeit).
 
-Geht nicht: Listen, Klone, Klänge, Bühnenbilder, Grafikeffekte, Farben berühren, Ebenen. Diese Blöcke und
+Geht nicht: Klänge, Musik, Farben berühren, die übrigen Grafikeffekte. Diese Blöcke und
 Tippfehler melden sich beim Übersetzen mit Blocknummer und Begründung.
 
+- **Klone:** höchstens 300 zugleich, wie in Scratch. Eine Variable gilt für alle Figuren; soll jeder Klon seine eigene
+  haben, gehört ihr Name in `local: ("tempo",)`.
+- **Listen:** Startwerte stehen bei den Variablen, `variables: (Zahlen: (3, 1, 4))`. Die Bühne zeigt sechs Einträge rund um
+  den zuletzt geänderten.
+- **Bühnenbilder:** `backdrops: (costume(read("tag.svg"), name: "Tag"), costume(read("nacht.svg"), name: "Nacht"))`.
 - Berühren rechnet mit Rechteck oder Kreis, nicht mit der genauen Kontur.
 - Den Aufruf eines eigenen Blocks mit `call Vieleck (5)` schreiben, auch auf Deutsch. Ohne `call` läuft er
   ebenfalls, Blockst setzt ihn aber grau. Eine Definition gehört an den Anfang, sonst hängt Blockst sie an das

@@ -124,17 +124,57 @@ pub struct Figur {
     pub dicke: f64,
     pub blase: Option<(bool, String)>,
     blase_nr: u32,
+    /// Farbe, Helligkeit, Durchsicht.
+    effekt: [f64; 3],
+    /// Welche Figur des Programms das ist; ein Klon hat die seines Originals.
+    pub von: usize,
+    pub klon: bool,
+    /// Geloeschter Klon, der bis zum naechsten Bild noch seinen Platz hat.
+    weg: bool,
+    /// Eigene Werte der Variablen, die nicht fuer alle gelten.
+    eigen: Vec<Wert>,
+}
+/// So viele Klone gibt es hoechstens, wie in Scratch.
+const KLONE: usize = 300;
+/// Und so lang wird eine Liste.
+const LAENGE: usize = 200_000;
+/// So viele Zeilen einer Liste zeigt die Buehne.
+const ZEILEN: usize = 6;
+
+/// Farbe und Helligkeit als Farbmatrix, wie sie SVG in `feColorMatrix` nimmt:
+/// drei Zeilen aus vier Faktoren und einem Zuschlag. 200 dreht die Farbe einmal
+/// herum, 100 macht weiss.
+fn farbmatrix(e: &[f64; 3]) -> Option<[f64; 15]> {
+    if e[0].rem_euclid(200.0) == 0.0 && e[1] == 0.0 { return None; }
+    let (s, c) = (e[0] / 200.0 * std::f64::consts::TAU).sin_cos();
+    let h = e[1] / 100.0;
+    const L: [f64; 3] = [0.213, 0.715, 0.072];
+    const S: [[f64; 3]; 3] = [[-0.213, -0.715, 0.928], [0.143, 0.140, -0.283], [-0.787, 0.715, 0.072]];
+    let mut m = [0.0; 15];
+    for z in 0..3 {
+        for k in 0..3 { m[z * 5 + k] = ((L[k] + c * ((z == k) as u8 as f64 - L[k]) + s * S[z][k]) * 1e4).round() / 1e4; }
+        m[z * 5 + 4] = h;
+    }
+    Some(m)
 }
 
 pub enum Spur {
     Linie { x1: f64, y1: f64, x2: f64, y2: f64, farbe: [u8; 3], deckt: f64, dicke: f64 },
-    Abdruck { figur: usize, kostuem: usize, x: f64, y: f64, dreh: f64, spiegel: bool, groesse: f64 },
+    Abdruck { figur: usize, kostuem: usize, x: f64, y: f64, dreh: f64, spiegel: bool, groesse: f64, effekt: [f64; 3] },
 }
 
 pub struct Maschine {
     pub p: Programm,
+    /// Erst die Figuren des Programms, dahinter ihre Klone.
     pub figuren: Vec<Figur>,
+    /// Ihre Ebenen, die vorderste zuerst.
+    reihe: Vec<usize>,
     pub werte: Vec<Wert>,
+    listen: Vec<Vec<Wert>>,
+    liste_da: Vec<bool>,
+    /// Wo sich eine Liste zuletzt geaendert hat: Das Stueck zeigt die Buehne.
+    liste_bei: Vec<usize>,
+    hintergrund: usize,
     pub sichtbar: Vec<bool>,
     pub spur: Vec<Spur>,
     /// Zaehlt, wie oft geloescht wurde: Die Buehne malt dann von vorn.
@@ -318,7 +358,7 @@ impl Umriss {
 impl Maschine {
     pub fn neu(p: Programm) -> Self {
         let mut m = Maschine {
-            p, figuren: vec![], werte: vec![], sichtbar: vec![], spur: vec![], epoche: 0, faeden: vec![],
+            p, figuren: vec![], reihe: vec![], listen: vec![], liste_da: vec![], liste_bei: vec![], hintergrund: 0, werte: vec![], sichtbar: vec![], spur: vec![], epoche: 0, faeden: vec![],
             naechster: 1, n: 0, bild: 0, im_bild: false, dran: 0, runde: 0, tat: false, neu_malen: false,
             im_bild_bloecke: 0, uhr_ab: 0, frage: None, antwort: String::new(), unten: vec![],
             maus: (0.0, 0.0, false), wuerfel: 1, meldung: None, schritt: 0, bloecke: 0, blasen: 0,
@@ -330,10 +370,17 @@ impl Maschine {
 
     /// Alles auf Anfang, ohne dass etwas laeuft.
     pub fn zurueck(&mut self, saat: u64) {
-        self.figuren = self.p.figuren.iter().map(|f| Figur {
+        let eigen: Vec<Wert> = if self.p.eigen.contains(&true) { self.p.variablen.iter().map(|v| v.1.clone()).collect() } else { vec![] };
+        self.figuren = self.p.figuren.iter().enumerate().map(|(von, f)| Figur {
             x: f.x, y: f.y, richtung: richtung(f.richtung), groesse: f.groesse, sichtbar: f.sichtbar, kostuem: 0,
             dreh: f.dreh, stift: false, hsv: [66.67, 80.0, 85.0], durchsicht: 0.0, dicke: 1.0, blase: None, blase_nr: 0,
+            effekt: [0.0; 3], von, klon: false, weg: false, eigen: eigen.clone(),
         }).collect();
+        self.reihe = (0..self.figuren.len()).collect();
+        self.listen = self.p.listen.iter().map(|l| l.1.clone()).collect();
+        self.liste_da = self.p.listen.iter().map(|l| l.2).collect();
+        self.liste_bei = vec![0; self.listen.len()];
+        self.hintergrund = 0;
         self.werte = self.p.variablen.iter().map(|v| v.1.clone()).collect();
         self.sichtbar = self.p.variablen.iter().map(|v| v.2).collect();
         self.spur.clear();
@@ -364,27 +411,126 @@ impl Maschine {
     pub fn flagge(&mut self, saat: u64) {
         self.zurueck(saat);
         self.uhr_ab = 1; // Das erste Bild ist der Zeitpunkt null.
-        let start = self.wecke(|s| s.kopf == Kopf::Flagge, true);
-        for nr in self.wecke(|s| s.kopf == Kopf::Dauer, true) {
+        let start = self.wecke(|s| s.kopf == Kopf::Flagge, true, None);
+        for nr in self.wecke(|s| s.kopf == Kopf::Dauer, true, None) {
             if let Some(f) = self.faeden.iter_mut().find(|f| f.nr == nr) { f.warten = Warten::Skripte(start.clone()); }
         }
     }
 
-    fn wecke(&mut self, passt: impl Fn(&Skript) -> bool, neustart: bool) -> Vec<u32> {
+    /// Passende Skripte beginnen, bei der Figur und bei jedem ihrer Klone.
+    /// `nur`: bei dieser einen.
+    fn wecke(&mut self, passt: impl Fn(&Skript) -> bool, neustart: bool, nur: Option<usize>) -> Vec<u32> {
         let mut nrn = vec![];
         for i in 0..self.p.skripte.len() {
             let s = &self.p.skripte[i];
             if !passt(s) { continue; }
-            let (figur, pc) = (s.figur, s.start);
-            let alt = self.faeden.iter().position(|f| f.skript == i && !f.fertig);
-            if alt.is_some() && !neustart { continue; }
-            let nr = self.naechster;
-            self.naechster += 1;
-            let f = Faden { nr, skript: i, figur, pc, zaehler: vec![], schleifen: vec![], rahmen: vec![], warten: Warten::Nein, zeile: 0, fertig: false };
-            match alt { Some(a) => self.faeden[a] = f, None => self.faeden.push(f) }
-            nrn.push(nr);
+            let (von, pc) = (s.figur, s.start);
+            for figur in 0..self.figuren.len() {
+                let g = &self.figuren[figur];
+                if g.von != von || g.weg || nur.is_some_and(|n| n != figur) { continue; }
+                let alt = self.faeden.iter().position(|f| f.skript == i && f.figur == figur && !f.fertig);
+                if alt.is_some() && !neustart { continue; }
+                let nr = self.naechster;
+                self.naechster += 1;
+                let f = Faden { nr, skript: i, figur, pc, zaehler: vec![], schleifen: vec![], rahmen: vec![], warten: Warten::Nein, zeile: 0, fertig: false };
+                match alt { Some(a) => self.faeden[a] = f, None => self.faeden.push(f) }
+                nrn.push(nr);
+            }
         }
         nrn
+    }
+
+    // ── Klone, Ebenen, Listen ────────────────────────────────────────────────
+
+    fn klone(&mut self, i: usize) {
+        if self.figuren.iter().filter(|f| f.klon && !f.weg).count() >= KLONE { return; }
+        let f = &self.figuren[i];
+        let k = Figur { klon: true, weg: false, blase: None, blase_nr: 0, eigen: f.eigen.clone(), ..*f };
+        let nr = self.figuren.len();
+        self.figuren.push(k);
+        // Er steht unmittelbar hinter dem, von dem er stammt.
+        let p = self.reihe.iter().position(|r| *r == i).map_or(0, |p| p + 1);
+        self.reihe.insert(p, nr);
+        self.neu_malen = true;
+        self.wecke(|s| s.kopf == Kopf::Klon, true, Some(nr));
+    }
+    fn loesche_klon(&mut self, i: usize) {
+        if !self.figuren[i].klon { return; }
+        self.figuren[i].weg = true;
+        for f in &mut self.faeden { if f.figur == i { f.fertig = true; } }
+        self.neu_malen = true;
+    }
+    /// Geloeschte Klone geben ihren Platz frei. Nur zwischen zwei Bildern, denn
+    /// die Nummern dahinter ruecken nach.
+    fn aufraeumen(&mut self) {
+        if !self.figuren.iter().any(|f| f.weg) { return; }
+        let mut neu = vec![0; self.figuren.len()];
+        let mut n = 0;
+        for (i, f) in self.figuren.iter().enumerate() { neu[i] = n; if !f.weg { n += 1; } }
+        self.faeden.retain(|f| !f.fertig);
+        for f in &mut self.faeden { f.figur = neu[f.figur]; }
+        let figuren = &self.figuren;
+        self.reihe.retain(|r| !figuren[*r].weg);
+        for r in &mut self.reihe { *r = neu[*r]; }
+        self.figuren.retain(|f| !f.weg);
+    }
+    /// Alles steht still: Die Klone verschwinden, die Effekte auch.
+    fn feierabend(&mut self) {
+        for f in &mut self.faeden { f.fertig = true; }
+        for f in &mut self.figuren { (f.blase, f.effekt, f.weg) = (None, [0.0; 3], f.klon); }
+        self.frage = None;
+    }
+    fn ebenen(&mut self, i: usize, n: f64) {
+        let Some(p) = self.reihe.iter().position(|r| *r == i) else { return };
+        self.reihe.remove(p);
+        let z = (p as f64 - n.trunc()).clamp(0.0, self.reihe.len() as f64) as usize;
+        self.reihe.insert(z, i);
+        self.neu_malen = true;
+    }
+    fn wechsle(&mut self, w: Option<Wert>, warten: bool, r: usize) -> bool {
+        let n = self.p.hintergruende.len() as f64;
+        if n == 0.0 { return false; }
+        let jetzt = self.hintergrund as f64;
+        let ziel = match w {
+            None => jetzt + 1.0,
+            Some(w) => {
+                let t = w.text().trim().to_lowercase();
+                match (self.p.hintergruende.iter().position(|h| h.trim().to_lowercase() == t), rueckt(&t)) {
+                    (Some(p), _) => p as f64,
+                    (_, Some(0)) => self.wuerfle(0.0, n - 1.0),
+                    (_, Some(d)) => jetzt + d as f64,
+                    _ => match lies_zahl(&t) { Some(z) => z.round() - 1.0, None => return false },
+                }
+            }
+        };
+        let z = ziel.rem_euclid(n) as usize;
+        self.hintergrund = z;
+        self.neu_malen = true;
+        let ich = self.faeden[r].nr;
+        let nrn = self.wecke(|s| s.kopf == Kopf::Hintergrund(z), true, None);
+        if self.faeden[r].nr != ich { return true; }
+        if warten && !nrn.is_empty() { self.faeden[r].warten = Warten::Skripte(nrn); return true; }
+        false
+    }
+    /// Welches Element ist gemeint? `mehr`: Auch die Stelle dahinter zaehlt.
+    fn stelle_in(&mut self, l: usize, w: &Wert, mehr: usize) -> Option<usize> {
+        let n = self.listen[l].len();
+        if let Wert::Text(t) = w {
+            match t.trim().to_lowercase().as_str() {
+                "letztes" | "letzte" | "letzter" | "last" => return (n + mehr).checked_sub(1),
+                "zufälliges" | "zufällig" | "zufall" | "random" | "any" => return if n + mehr == 0 { None } else { Some(self.wuerfle(1.0, (n + mehr) as f64) as usize - 1) },
+                _ => {}
+            }
+        }
+        let z = w.zahl().floor();
+        (z >= 1.0 && z <= (n + mehr) as f64).then(|| z as usize - 1)
+    }
+    fn merke_liste(&mut self, l: usize, bei: usize) {
+        self.liste_bei[l] = bei;
+        self.neu_malen |= self.liste_da[l];
+    }
+    fn lies_var(&self, v: usize, i: usize) -> &Wert {
+        if self.p.eigen[v] { &self.figuren[i].eigen[v] } else { &self.werte[v] }
     }
 
     pub fn lebt(&self) -> bool { self.faeden.iter().any(|f| !f.fertig) || self.klingt() || self.g.schlange.iter().any(|n| *n > 0) }
@@ -408,9 +554,7 @@ impl Maschine {
     }
 
     pub fn halt(&mut self) {
-        for f in &mut self.faeden { f.fertig = true; }
-        for f in &mut self.figuren { f.blase = None; }
-        self.frage = None;
+        self.feierabend();
         self.g.ton = None;
         self.gehalten = true;
         self.g.schlange.fill(0);
@@ -430,7 +574,7 @@ impl Maschine {
             if self.g.schlange[i] == 0 || self.faeden.iter().any(|f| f.skript == i && !f.fertig) { continue; }
             self.g.schlange[i] -= 1;
             let start = self.p.skripte[i].start;
-            self.wecke(|s| s.start == start, false);
+            self.wecke(|s| s.start == start, false, None);
         }
     }
     pub fn geste(&mut self, t: &str) { self.g.bewegt += 1; self.g.lage = Some((t.into(), self.bild + 30)); self.ereignis(Kopf::Geste(t.into())); }
@@ -462,7 +606,7 @@ impl Maschine {
         self.taste_wecken(t);
     }
     fn taste_wecken(&mut self, t: &str) {
-        self.wecke(|s| matches!(&s.kopf, Kopf::Taste(x) if x == t || x == "any"), false);
+        self.wecke(|s| matches!(&s.kopf, Kopf::Taste(x) if x == t || x == "any"), false, None);
     }
     pub fn maus_bei(&mut self, x: f64, y: f64) {
         self.maus.0 = x.clamp(-240.0, 240.0).round();
@@ -472,9 +616,8 @@ impl Maschine {
         self.maus.2 = unten;
         if !unten { return; }
         let (x, y, _) = self.maus;
-        // Die zuletzt genannte Figur liegt oben, die erste ganz oben.
-        let oben = (0..self.figuren.len()).find(|&i| self.figuren[i].sichtbar && self.umriss(i).abstand(x, y) == 0.0);
-        if let Some(o) = oben { self.wecke(|s| s.figur == o && s.kopf == Kopf::Klick, true); }
+        let oben = self.reihe.iter().copied().find(|&i| self.figuren[i].sichtbar && !self.figuren[i].weg && self.umriss(i).abstand(x, y) == 0.0);
+        if let Some(o) = oben { self.wecke(|s| s.kopf == Kopf::Klick, true, Some(o)); }
     }
     pub fn antworte(&mut self, t: &str) {
         if self.frage.take().is_some() { self.antwort = t.into(); }
@@ -493,7 +636,7 @@ impl Maschine {
     }
     fn umriss(&self, i: usize) -> Umriss {
         let f = &self.figuren[i];
-        let (b, h, rund) = self.p.figuren[i].kostueme.get(f.kostuem).map(|k| (k.b, k.h, k.rund)).unwrap_or((1.0, 1.0, false));
+        let (b, h, rund) = self.p.figuren[f.von].kostueme.get(f.kostuem).map(|k| (k.b, k.h, k.rund)).unwrap_or((1.0, 1.0, false));
         let g = f.groesse / 200.0;
         Umriss { x: f.x, y: f.y, b: b * g, h: h * g, w: self.lage(i).0, rund }
     }
@@ -565,7 +708,7 @@ impl Maschine {
             Eigen::Richtung => f.richtung,
             Eigen::Groesse => f.groesse.round(),
             Eigen::KostuemNr => f.kostuem as f64 + 1.0,
-            Eigen::KostuemName => return Wert::Text(self.p.figuren[i].kostueme[f.kostuem].name.clone()),
+            Eigen::KostuemName => return Wert::Text(self.p.figuren[f.von].kostueme[f.kostuem].name.clone()),
         })
     }
     fn gedrueckt(&self, t: &str) -> bool {
@@ -577,7 +720,7 @@ impl Maschine {
         macro_rules! z { ($x:expr) => { self.rechne($x, i, r).zahl() } }
         match a {
             Aus::Fest(w) => w.clone(),
-            Aus::Var(v) => self.werte[*v].clone(),
+            Aus::Var(v) => self.lies_var(*v, i).clone(),
             Aus::Param(p) => self.faeden[r].rahmen.last().and_then(|x| x.werte.get(*p)).cloned().unwrap_or(Zahl(0.0)),
             Aus::Bin(o, x, y) => {
                 if *o == Rechne::Verbinde { return Text(self.rechne(x, i, r).text() + &self.rechne(y, i, r).text()); }
@@ -650,8 +793,24 @@ impl Maschine {
             }
             Aus::BeruehrtRand => Wahr(self.am_rand(i)),
             Aus::BeruehrtMaus => Wahr(self.umriss(i).abstand(self.maus.0, self.maus.1) == 0.0),
-            Aus::BeruehrtFigur(f) => Wahr(*f != i && self.figuren[i].sichtbar && self.figuren[*f].sichtbar
-                && self.umriss(i).trifft(&self.umriss(*f))),
+            // Auch ihre Klone zaehlen, und bei der eigenen Figur alle ausser mir.
+            Aus::BeruehrtFigur(f) => Wahr(self.figuren[i].sichtbar && self.figuren.iter().enumerate().any(|(k, g)| k != i && g.von == *f
+                && g.sichtbar && !g.weg && self.umriss(i).trifft(&self.umriss(k)))),
+            Aus::Element(l, n) => { let n = self.rechne(n, i, r); self.stelle_in(*l, &n, 0).map_or(Text(String::new()), |p| self.listen[*l][p].clone()) }
+            Aus::Nimm(l, n) => {
+                let n = self.rechne(n, i, r);
+                match self.stelle_in(*l, &n, 0) { Some(p) => { self.merke_liste(*l, p); self.listen[*l].remove(p) } None => Text(String::new()) }
+            }
+            Aus::Position(l, w) => { let w = self.rechne(w, i, r); Zahl(self.listen[*l].iter().position(|x| vergleiche(x, &w).is_eq()).map_or(0.0, |p| p as f64 + 1.0)) }
+            Aus::Lang(l) => Zahl(self.listen[*l].len() as f64),
+            Aus::Hat(l, w) => { let w = self.rechne(w, i, r); Wahr(self.listen[*l].iter().any(|x| vergleiche(x, &w).is_eq())) }
+            // Lauter einzelne Zeichen ergeben ein Wort, sonst stehen Leerzeichen dazwischen.
+            Aus::Ganz(l) => {
+                let t: Vec<String> = self.listen[*l].iter().map(|w| w.text()).collect();
+                Text(t.join(if t.iter().all(|t| t.chars().count() == 1) { "" } else { " " }))
+            }
+            Aus::HintergrundNr => Zahl(self.hintergrund as f64 + 1.0),
+            Aus::HintergrundName => Text(self.p.hintergruende.get(self.hintergrund).cloned().unwrap_or_default()),
             Aus::AbstandMaus => { let f = &self.figuren[i]; Zahl((f.x - self.maus.0).hypot(f.y - self.maus.1)) }
             Aus::Fuehler(f) => Zahl(self.g.fuehler[*f]),
             Aus::Gedrueckt(t) => Wahr(if t == "ab" { self.gedrueckt("a") && self.gedrueckt("b") } else { self.gedrueckt(t) }),
@@ -677,6 +836,7 @@ impl Maschine {
     // ── Ablauf ───────────────────────────────────────────────────────────────
 
     fn neues_bild(&mut self) {
+        self.aufraeumen();
         self.bild += 1;
         self.im_bild = true;
         (self.dran, self.runde, self.tat, self.neu_malen, self.im_bild_bloecke) = (0, 0, false, false, 0);
@@ -777,7 +937,7 @@ impl Maschine {
                 // Eine Bedingung, die noch nicht gilt, ist Warten und keine Tat.
                 if ab && self.faeden.get(r).is_some_and(|f| f.pc == pc) { return Some(Nach::Wartet); }
                 self.tat = true;
-                if i == 0 { self.schritt = op.zeile; self.bloecke += 1; return Some(Nach::Block); }
+                if self.figuren[i].von == 0 { self.schritt = op.zeile; self.bloecke += 1; return Some(Nach::Block); }
                 return Some(Nach::Fremd);
             }
             if ab || self.faeden[r].fertig { return None; }
@@ -850,7 +1010,7 @@ impl Maschine {
             Tu::Zeige(an) => { self.figuren[i].sichtbar = *an; self.neu_malen = true; }
             Tu::Kostuem(a) => {
                 let w = self.rechne(a, i, r);
-                let k = &self.p.figuren[i].kostueme;
+                let k = &self.p.figuren[self.figuren[i].von].kostueme;
                 let t = w.text().trim().to_lowercase();
                 let ziel = match (&w, k.iter().position(|k| k.name.trim().to_lowercase() == t)) {
                     (Wert::Text(_), Some(p)) => Some(p),
@@ -859,7 +1019,7 @@ impl Maschine {
                 if let Some(z) = ziel { self.figuren[i].kostuem = z; self.neu_malen = true; }
             }
             Tu::NaechstesKostuem => {
-                self.figuren[i].kostuem = (self.figuren[i].kostuem + 1) % self.p.figuren[i].kostueme.len().max(1);
+                self.figuren[i].kostuem = (self.figuren[i].kostuem + 1) % self.p.figuren[self.figuren[i].von].kostueme.len().max(1);
                 self.neu_malen = true;
             }
             Tu::GroesseUm(a) => { let g = self.figuren[i].groesse + z!(a); self.figuren[i].groesse = g.clamp(1.0, 1000.0); self.neu_malen = true; }
@@ -994,7 +1154,7 @@ impl Maschine {
             Tu::Abdruck => {
                 let (dreh, spiegel) = self.lage(i);
                 let f = &self.figuren[i];
-                self.spur.push(Spur::Abdruck { figur: i, kostuem: f.kostuem, x: f.x, y: f.y, dreh, spiegel, groesse: f.groesse });
+                self.spur.push(Spur::Abdruck { figur: f.von, kostuem: f.kostuem, x: f.x, y: f.y, dreh, spiegel, groesse: f.groesse, effekt: f.effekt });
                 self.neu_malen = true;
             }
             Tu::Stift(an) => {
@@ -1017,21 +1177,59 @@ impl Maschine {
             }
             Tu::Var(v, a, um) => {
                 let w = self.rechne(a, i, r);
-                self.werte[*v] = if *um { Wert::Zahl(self.werte[*v].zahl() + w.zahl()) } else { w };
+                let w = if *um { Wert::Zahl(self.lies_var(*v, i).zahl() + w.zahl()) } else { w };
+                if self.p.eigen[*v] { self.figuren[i].eigen[*v] = w; } else { self.werte[*v] = w; }
+            }
+            Tu::Klone(wer) => self.klone(wer.unwrap_or(i)),
+            Tu::KlonWeg => self.loesche_klon(i),
+            Tu::Effekt(t, a, um) => {
+                let v = z!(a);
+                let k = &mut self.figuren[i].effekt[*t as usize];
+                let v = if *um { *k + v } else { v };
+                *k = match t { Effekt::Farbe => v, Effekt::Helligkeit => v.clamp(-100.0, 100.0), Effekt::Durchsicht => v.clamp(0.0, 100.0) };
+                self.neu_malen |= self.figuren[i].sichtbar;
+            }
+            Tu::EffekteAus => { self.figuren[i].effekt = [0.0; 3]; self.neu_malen = true; }
+            Tu::Ebenen(a) => { let n = z!(a); self.ebenen(i, n); }
+            Tu::Hintergrund(a, warten) => { let w = a.as_ref().map(|a| self.rechne(a, i, r)); return self.wechsle(w, *warten, r); }
+            Tu::Dazu(l, a) => {
+                let w = self.rechne(a, i, r);
+                let n = self.listen[*l].len();
+                if n < LAENGE { self.listen[*l].push(w); self.merke_liste(*l, n); }
+            }
+            Tu::Streiche(l, a) => {
+                let n = self.rechne(a, i, r);
+                if matches!(n.text().trim().to_lowercase().as_str(), "alles" | "all") { self.listen[*l].clear(); self.merke_liste(*l, 0); }
+                else if let Some(p) = self.stelle_in(*l, &n, 0) { self.listen[*l].remove(p); self.merke_liste(*l, p); }
+            }
+            Tu::Leere(l) => { self.listen[*l].clear(); self.merke_liste(*l, 0); }
+            Tu::Fuege(l, n, a) => {
+                let w = self.rechne(a, i, r);
+                let n = self.rechne(n, i, r);
+                if let Some(p) = self.stelle_in(*l, &n, 1).filter(|_| self.listen[*l].len() < LAENGE) { self.listen[*l].insert(p, w); self.merke_liste(*l, p); }
+            }
+            Tu::Ersetze(l, n, a) => {
+                let n = self.rechne(n, i, r);
+                let w = self.rechne(a, i, r);
+                if let Some(p) = self.stelle_in(*l, &n, 0) { self.listen[*l][p] = w; self.merke_liste(*l, p); }
+            }
+            Tu::Kehre(l) => { self.listen[*l].reverse(); self.merke_liste(*l, 0); }
+            Tu::ListeZeigen(l, an) => { self.liste_da[*l] = *an; self.neu_malen = true; }
+            Tu::Raus(zaehler, ende) => {
+                let f = &mut self.faeden[r];
+                f.schleifen.pop();
+                if *zaehler { f.zaehler.pop(); }
+                f.pc = *ende;
             }
             Tu::VarZeigen(v, an) => self.sichtbar[*v] = *an,
             Tu::Sende(m, warten) => {
                 // Sendet ein Skript sich selbst an, beginnt es hier von vorn.
                 let ich = self.faeden[r].nr;
-                let nrn = self.wecke(|s| s.kopf == Kopf::Nachricht(*m), true);
+                let nrn = self.wecke(|s| s.kopf == Kopf::Nachricht(*m), true, None);
                 if self.faeden[r].nr != ich { return true; }
                 if *warten && !nrn.is_empty() { self.faeden[r].warten = Warten::Skripte(nrn); return true; }
             }
-            Tu::StoppAlles => {
-                for f in &mut self.faeden { f.fertig = true; }
-                for f in &mut self.figuren { f.blase = None; }
-                self.frage = None;
-            }
+            Tu::StoppAlles => self.feierabend(),
             Tu::StoppDieses => match self.faeden[r].rahmen.pop() {
                 Some(x) => { self.faeden[r].pc = x.zurueck; self.kuerze(r); }
                 None => self.faeden[r].fertig = true,
@@ -1093,7 +1291,7 @@ impl Maschine {
     }
     /// Gleitet die gezeigte Figur gerade?
     pub fn gleitet(&self) -> bool {
-        self.faeden.iter().any(|f| f.figur == 0 && !f.fertig && matches!(f.warten, Warten::Gleiten { .. } | Warten::Laufschrift { .. } | Warten::Zeichen { .. } | Warten::Klang(_)))
+        self.faeden.iter().any(|f| self.figuren[f.figur].von == 0 && !f.fertig && matches!(f.warten, Warten::Gleiten { .. } | Warten::Laufschrift { .. } | Warten::Zeichen { .. } | Warten::Klang(_)))
     }
 
     // ── Zustand fuer die Buehne ──────────────────────────────────────────────
@@ -1102,16 +1300,23 @@ impl Maschine {
         let mut o = String::with_capacity(512);
         o.push_str(&format!("{{\"n\":{},\"bild\":{},\"lebt\":{},\"schritt\":{},\"zeilen\":", self.n, self.bild, self.lebt(),
             // Ist jedes Skript am Ende, lief kein Block zuletzt: Dann horcht das Programm nur noch.
-            if self.faeden.iter().all(|f| f.figur != 0 || f.fertig) { 0 } else { self.schritt }));
-        let z: Vec<u32> = self.faeden.iter().filter(|f| f.figur == 0 && !f.fertig && f.zeile > 0).map(|f| f.zeile).collect();
+            if self.faeden.iter().all(|f| self.figuren[f.figur].von != 0 || f.fertig) { 0 } else { self.schritt }));
+        let mut z: Vec<u32> = vec![];
+        for f in self.faeden.iter().filter(|f| self.figuren[f.figur].von == 0 && !f.fertig && f.zeile > 0) { if !z.contains(&f.zeile) { z.push(f.zeile); } }
         schreib_liste(&mut o, &z, |o, z| o.push_str(&z.to_string()));
-        let l: Vec<_> = self.faeden.iter().filter(|f| f.figur == 0 && !f.fertig)
+        let mut l: Vec<_> = self.faeden.iter().filter(|f| f.figur == 0 && !f.fertig)
             .flat_map(|f| f.schleifen.iter().filter(|s| s.0 != FUGE)).collect();
+        // Klone laufen in denselben Schleifen: Je Schleife zaehlt der erste.
+        for s in self.faeden.iter().filter(|f| f.figur != 0 && self.figuren[f.figur].von == 0 && !f.fertig).flat_map(|f| f.schleifen.iter().filter(|s| s.0 != FUGE)) {
+            if !l.iter().any(|x| x.1 == s.1) { l.push(s); }
+        }
         o.push_str(&format!(",\"bloecke\":{},\"schleifen\":", self.bloecke));
         // Bei tiefer Selbstaufrufung genuegen die innersten.
         schreib_liste(&mut o, &l[l.len().saturating_sub(50)..], |o, s| o.push_str(&format!("[{},{},{}]", s.1, s.2, s.3)));
         o.push_str(",\"figuren\":");
-        let nr: Vec<usize> = (0..self.figuren.len()).collect();
+        let mut ebene = vec![0; self.figuren.len()];
+        for (e, i) in self.reihe.iter().enumerate() { ebene[*i] = e; }
+        let nr: Vec<usize> = (0..self.figuren.len()).filter(|i| !self.figuren[*i].weg).collect();
         schreib_liste(&mut o, &nr, |o, &i| {
             let f = &self.figuren[i];
             let (dreh, spiegel) = self.lage(i);
@@ -1121,6 +1326,8 @@ impl Maschine {
             o.push_str(",\"dreh\":"); schreib_zahl(o, dreh);
             o.push_str(",\"groesse\":"); schreib_zahl(o, f.groesse);
             o.push_str(&format!(",\"spiegel\":{},\"sichtbar\":{},\"kostuem\":{},\"stift\":{}", spiegel, f.sichtbar, f.kostuem, f.stift));
+            o.push_str(&format!(",\"von\":{},\"klon\":{},\"ebene\":{},\"effekt\":", f.von, f.klon, ebene[i]));
+            effekt(o, &f.effekt);
             if let Some((d, t)) = &f.blase {
                 o.push_str(&format!(",\"denkt\":{d},\"blase\":"));
                 schreib_text(o, t);
@@ -1164,13 +1371,29 @@ impl Maschine {
             o.push('}');
         }
         o.push_str(",\"variablen\":");
-        let nr: Vec<usize> = (0..self.werte.len()).collect();
+        // Was mit einem Nullzeichen beginnt, braucht nur die Maschine.
+        let nr: Vec<usize> = (0..self.werte.len()).filter(|i| !self.p.variablen[*i].0.starts_with('\0')).collect();
         schreib_liste(&mut o, &nr, |o, &i| {
             o.push_str("{\"name\":"); schreib_text(o, &self.p.variablen[i].0);
-            o.push_str(",\"wert\":"); schreib_text(o, &self.werte[i].text());
-            o.push_str(",\"anzeige\":"); schreib_text(o, &self.werte[i].anzeige());
+            o.push_str(",\"wert\":"); schreib_text(o, &self.lies_var(i, 0).text());
+            o.push_str(",\"anzeige\":"); schreib_text(o, &self.lies_var(i, 0).anzeige());
             o.push_str(&format!(",\"da\":{}}}", self.sichtbar[i]));
         });
+        if !self.listen.is_empty() {
+            o.push_str(",\"listen\":");
+            let nr: Vec<usize> = (0..self.listen.len()).collect();
+            schreib_liste(&mut o, &nr, |o, &i| {
+                let l = &self.listen[i];
+                // Das Stueck um die letzte Aenderung; fuer das Ergebnis alles.
+                let ab = self.liste_bei[i].saturating_sub(ZEILEN - 2).min(l.len().saturating_sub(ZEILEN));
+                o.push_str("{\"name\":"); schreib_text(o, &self.p.listen[i].0);
+                o.push_str(&format!(",\"da\":{},\"laenge\":{},\"ab\":{ab},\"zeilen\":", self.liste_da[i], l.len()));
+                schreib_liste(o, &l[ab..(ab + ZEILEN).min(l.len())], |o, w| schreib_text(o, &w.anzeige()));
+                if ganz { o.push_str(",\"werte\":"); schreib_liste(o, l, |o, w| schreib_text(o, &w.text())); }
+                o.push('}');
+            });
+        }
+        o.push_str(&format!(",\"hintergrund\":{}", self.hintergrund));
         if let Some((_, f)) = &self.frage { o.push_str(",\"frage\":"); schreib_text(&mut o, f); }
         if let Some(m) = self.meldung { o.push_str(&format!(",\"meldung\":\"{m}\"")); }
         let ab = if epoche == self.epoche { ab.min(self.spur.len()) } else { 0 };
@@ -1219,9 +1442,19 @@ fn kopf(o: &mut String, f: &[u8; 3], deckt: f64, dicke: f64) {
     o.push(',');
 }
 fn abdruck(o: &mut String, s: &Spur) {
-    if let Spur::Abdruck { figur, kostuem, x, y, dreh, spiegel, groesse } = s {
+    if let Spur::Abdruck { figur, kostuem, x, y, dreh, spiegel, groesse, effekt: e } = s {
         o.push_str(&format!("[1,{figur},{kostuem},"));
         for z in [x, y, dreh, groesse] { schreib_zahl(o, *z); o.push(','); }
-        o.push_str(&format!("{spiegel}]"));
+        o.push_str(&format!("{spiegel},"));
+        effekt(o, e);
+        o.push(']');
     }
+}
+/// `null` oder Deckkraft und Farbmatrix.
+fn effekt(o: &mut String, e: &[f64; 3]) {
+    let m = farbmatrix(e);
+    if m.is_none() && e[2] == 0.0 { return o.push_str("null"); }
+    o.push('['); schreib_zahl(o, 1.0 - e[2] / 100.0); o.push(',');
+    match m { Some(m) => schreib_liste(o, &m, |o, z| schreib_zahl(o, *z)), None => o.push_str("null") }
+    o.push(']');
 }

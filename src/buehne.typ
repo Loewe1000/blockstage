@@ -3,7 +3,7 @@
 
 #import "@preview/typstage:0.7.0": anim, bridge-job, embed
 #import "@preview/blockst:0.4.1": blockly, makecode, nepo, scratch
-#import "figuren.typ": actor
+#import "figuren.typ": actor, hintergruende-lesen
 #import "programm.typ": base64, druecke, ERGEBNIS, ergebnissatz, fuehler-von, FUEHLER, geraet-nutzlast, hauptfigur, jwinf-nutzlast, nutzlast, pruefen, quelltext, rechne-bild
 
 #let boot = read("../assets/buehne-boot.js")
@@ -207,7 +207,7 @@
 /// Wie viele Anweisungen der Baum hat. Stimmt die Zahl nicht mit den Umrissen
 /// ueberein, hat Blockst sein SVG umgebaut, und es wird nichts hervorgehoben
 /// statt das Falsche.
-#let zaehle(baum) = baum.map(b => 1 + zaehle(b.at("body", default: ())) + zaehle(b.at("else-body", default: ()))).sum(default: 0)
+#let zaehle(baum) = baum.map(b => 1 + zaehle(b.at("body", default: ())) + b.at("else-ifs", default: ()).map(z => zaehle(z.at("body", default: ()))).sum(default: 0) + zaehle(b.at("else-body", default: ()))).sum(default: 0)
 
 #let zaehle-nepo(skripte) = skripte.map(s => s.map(b => 1 + zaehle-nepo(b.rows.filter(z => z.kind == "statement").map(z => z.body))).sum(default: 0)).sum(default: 0)
 
@@ -233,15 +233,32 @@
 
 // ── Das Standbild ───────────────────────────────────────────────────────────
 
+#let mime = (svg: "image/svg+xml", png: "image/png", jpg: "image/jpeg", gif: "image/gif", webp: "image/webp")
 #let ROT = rgb("#ff8c1a")
+#let LISTE = rgb("#d9581f")
 #let TINTE = rgb("#2b3440")
 
-#let kostuem-setzen(k, f, e) = {
+/// Ein Kostuem mit Effekt: dasselbe Bild, eingewickelt in ein SVG mit Filter.
+#let mit-effekt(k, bild, effekt) = {
+  let m = measure(bild)
+  let (b, h) = (str(m.width.pt()), str(m.height.pt()))
+  let (deckt, matrix) = effekt
+  bytes("<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" width=\"" + b + "\" height=\"" + h
+    + "\" viewBox=\"0 0 " + b + " " + h + "\">" + if matrix != none {
+      ("<filter id=\"f\" x=\"0\" y=\"0\" width=\"1\" height=\"1\" color-interpolation-filters=\"sRGB\"><feColorMatrix type=\"matrix\" values=\""
+        + matrix.map(str).join(" ").replace("−", "-") + " 0 0 0 1 0\"/></filter>") }
+    + "<g opacity=\"" + str(deckt) + "\"" + if matrix != none { " filter=\"url(#f)\"" } + "><image width=\"" + b + "\" height=\"" + h
+    + "\" xlink:href=\"data:" + mime.at(k.art) + ";base64," + base64(k.daten) + "\"/></g></svg>")
+}
+
+#let kostuem-setzen(k, f, e) = context {
   let b = k.breite * f.groesse / 100 * e
   let bild = image(k.daten, format: k.art, width: b, alt: k.name)
+  let effekt = f.at("effekt", default: none)
+  if effekt != none { bild = image(mit-effekt(k, bild, effekt), format: "svg", width: b, alt: k.name) }
   if f.spiegel { bild = scale(x: -100%, bild) }
   // Gemessen, weil `place` die Mitte braucht und nicht die Ecke.
-  context {
+  {
     let m = measure(bild)
     place(top + left, dx: (BREIT / 2 + f.x) * e - m.width / 2, dy: (HOCH / 2 - f.y) * e - m.height / 2,
       rotate(f.dreh * 1deg, bild))
@@ -265,20 +282,40 @@
   ("x-Position", "y-Position", "Richtung")
 } else { ("x position", "y position", "direction") }
 
-/// Die Anzeigen der Variablen in der Ecke.
-#let werteliste(l, e, dir: ttb) = place(top + left, dx: 6 * e, dy: 6 * e, {
+/// Eine Liste mit Nummern; bei einer langen das Stueck, das sich zuletzt aenderte.
+#let listenkasten(l, e, laenge: "Länge ", farbe: LISTE, ab: 1) = box(
+  fill: luma(96%), stroke: .8 * e + luma(75%), radius: 3 * e, inset: (x: 6 * e, y: 4 * e), {
+    set align(center)
+    let klein = text.with(size: 12 * e, fill: luma(38%))
+    stack(spacing: 4 * e, l.name,
+      grid(columns: (auto, auto), column-gutter: 5 * e, row-gutter: 2 * e, align: (right + horizon, left + horizon),
+        ..l.zeilen.enumerate().map(((i, z)) => (klein(str(l.ab + i + ab)),
+          box(fill: farbe, radius: 3 * e, inset: (x: 6 * e, y: 3 * e), width: 60 * e, height: 17 * e, clip: true, text(fill: white, weight: "bold", z)))).join(default: ())),
+      klein(laenge + str(l.laenge)))
+  })
+/// Die Anzeigen der Variablen und Listen in der Ecke.
+#let werteliste(l, e, dir: ttb, listen: (), ..a) = place(top + left, dx: 6 * e, dy: 6 * e, {
   set text(size: 15 * e, fill: TINTE)
   stack(dir: dir, spacing: 4 * e, ..l.map(v => box(
     fill: luma(96%), stroke: .8 * e + luma(75%), radius: 3 * e, inset: (x: 6 * e, y: 4 * e),
     grid(columns: 2, column-gutter: 7 * e, align: horizon, v.name,
       box(fill: v.at("farbe", default: ROT), radius: 3 * e, inset: (x: 6 * e, y: 3 * e), text(fill: white, weight: "bold", v.anzeige))))))
+  let listen = listen.filter(v => v.da)
+  if listen.len() > 0 {
+    if l.len() > 0 { v(4 * e, weak: true) }
+    stack(dir: ltr, spacing: 5 * e, ..listen.map(v => listenkasten(v, e, ..a)))
+  }
 })
 
 /// Die Buehne auf Papier, `breite` breit.
-#let standbild(zustand, last, figuren, breite, rahmen, lage: ()) = {
+#let standbild(zustand, last, figuren, breite, rahmen, lage: (), hintergruende: (), deutsch: true) = {
   let e = breite / BREIT
   let p(x, y) = ((BREIT / 2 + x) * e, (HOCH / 2 - y) * e)
   box(width: breite, height: HOCH * e, clip: true, fill: white, stroke: 1pt + rahmen, radius: 3pt, {
+    if hintergruende.len() > 0 {
+      let h = hintergruende.at(zustand.hintergrund)
+      place(top + left, image(h.daten, format: h.art, width: breite, height: HOCH * e, fit: "cover", alt: h.name))
+    }
     for s in zustand.spur {
       if s.at(0) == 0 {
         let (_, farbe, deckt, dicke, punkte) = s
@@ -292,27 +329,26 @@
             curve.move(punkte.first()), ..punkte.slice(1).map(q => curve.line(q))))
         }
       } else {
-        let (_, fig, k, x, y, dreh, groesse, spiegel) = s
-        kostuem-setzen(figuren.at(fig).kostueme.at(k), (x: x, y: y, dreh: dreh, groesse: groesse, spiegel: spiegel), e)
+        let (_, fig, k, x, y, dreh, groesse, spiegel, effekt) = s
+        kostuem-setzen(figuren.at(fig).kostueme.at(k), (x: x, y: y, dreh: dreh, groesse: groesse, spiegel: spiegel, effekt: effekt), e)
       }
     }
-    // Die Hauptfigur zuletzt: Sie liegt oben.
-    for (i, f) in zustand.figuren.enumerate().rev() {
-      if f.sichtbar { kostuem-setzen(figuren.at(i).kostueme.at(f.kostuem), f, e) }
+    for f in zustand.figuren.sorted(key: f => -f.ebene) {
+      if f.sichtbar { kostuem-setzen(figuren.at(f.von).kostueme.at(f.kostuem), f, e) }
     }
     for (i, f) in zustand.figuren.enumerate() {
       let t = f.at("blase", default: none)
       let frage = if i == 0 { zustand.at("frage", default: none) }
       if t == none { t = frage }
       if t != none and f.sichtbar {
-        let k = last.figuren.at(i).kostueme.at(f.kostuem)
+        let k = last.figuren.at(f.von).kostueme.at(f.kostuem)
         blase(t, f.at("denkt", default: false), f, (b: k.b * f.groesse / 200, h: k.h * f.groesse / 200), e)
       }
     }
     let h = zustand.figuren.first()
     let orte = lage.zip((h.x, h.y, h.richtung)).map(((n, z)) => (name: n, farbe: rgb("#4c97ff"),
       anzeige: str(calc.round(z, digits: 1)).replace(".", if lage.last() == "Richtung" { "," } else { "." })))
-    werteliste(orte + zustand.variablen.filter(v => v.da), e)
+    werteliste(orte + zustand.variablen.filter(v => v.da), e, listen: zustand.at("listen", default: ()), laenge: if deutsch { "Länge " } else { "length " })
   })
 }
 
@@ -335,7 +371,7 @@
 }
 
 /// Ein Geraet auf Papier. Die Zeichnung ist dieselbe wie im Browser.
-#let geraet-standbild(zustand, breite, rahmen, art, ab: false) = {
+#let geraet-standbild(zustand, breite, rahmen, art, ab: false, deutsch: true) = {
   let e = breite / BREIT
   let g = zustand.geraet
   let werte = (AB: if ab { "visible" } else { "hidden" }, T: if g.ton > 0 { "visible" } else { "hidden" }, HZ: str(calc.round(g.ton)) + " Hz")
@@ -347,7 +383,8 @@
   let bild = ARTEN.at(art).bild.replace(regex("\\{(\\w+)\\}"), m => werte.at(m.captures.at(0)))
   box(width: breite, height: HOCH * e, clip: true, fill: white, stroke: 1pt + rahmen, radius: 3pt, {
     place(top + left, image(bytes(bild), format: "svg", width: 100%, alt: ARTEN.at(art).geraet))
-    werteliste(zustand.variablen.filter(v => v.da).map(v => v + (farbe: rgb(ARTEN.at(art).wert))), e)
+    werteliste(zustand.variablen.filter(v => v.da).map(v => v + (farbe: rgb(ARTEN.at(art).wert))), e,
+      listen: zustand.at("listen", default: ()), farbe: rgb(ARTEN.at(art).wert), ab: 0, laenge: if deutsch { "Länge " } else { "length " })
   })
 }
 
@@ -355,7 +392,6 @@
 
 /// Im `<script>` darf die Zeichenfolge `</` nicht stehen.
 #let js(w) = json.encode(w, pretty: false).replace("</", "<\\/").replace("<!--", "<\\!--")
-#let mime = (svg: "image/svg+xml", png: "image/png", jpg: "image/jpeg", gif: "image/gif", webp: "image/webp")
 
 #let SCHRITTE = ("start", "stop", "pause", "resume", "step")
 
@@ -365,19 +401,21 @@
 /// `width`.
 #let scratch-still(
   code, language: "en", width: 240pt, figure: "arrow", figure-name: "Figur", x: 0, y: 0, direction: 90, size: 100, visible: true,
-  actors: (), variables: (:), monitors: auto, still: auto, seed: auto, answers: (), unsupported: "error",
+  actors: (), variables: (:), local: (), backdrops: (), monitors: auto, still: auto, seed: auto, answers: (), unsupported: "error",
 ) = context {
   let figuren = (hauptfigur(code, figure, x, y, direction, size, visible, name: figure-name),) + actors
-  let last = nutzlast(figuren, language, variables, monitors)
+  let bilder = hintergruende-lesen(backdrops)
+  let last = nutzlast(figuren, language, variables, monitors, backdrops: bilder, local: local)
   let _ = pruefen(last, language, unsupported)
-  standbild(rechne-bild(last, still, seed, answers), last, figuren, width.to-absolute(), luma(70%))
+  standbild(rechne-bild(last, still, seed, answers), last, figuren, width.to-absolute(), luma(70%), hintergruende: bilder,
+    deutsch: language.starts-with("de"))
 }
 
 /// Was Scratch und Calliope gemeinsam haben: Bloecke, Standbild, Rahmen und
 /// die Auftraege. `nutzlast` und `papier` sagen, was sie unterscheidet.
 #let aufbau(
   quelle, nutzlast, figuren, papier, language: none, name: none, start: none, steps: (), still: auto, seed: auto, speed: auto,
-  lage: false, answers: (), height: none, stage-width: auto, gutter: 0pt, max-scale: 100%, unsupported: "error",
+  lage: false, answers: (), hintergruende: (), height: none, stage-width: auto, gutter: 0pt, max-scale: 100%, unsupported: "error",
 ) = {
   assert(type(height) == length, message:
     "blockstage: `height` has to be a length such as 330pt, not " + repr(height) + ".")
@@ -425,6 +463,7 @@
           name: name,
           programm: last,
           kostueme: figuren.map(g => g.kostueme.map(k => "data:" + mime.at(k.art) + ";base64," + base64(k.daten))),
+          hintergruende: hintergruende.map(k => "data:" + mime.at(k.art) + ";base64," + base64(k.daten)),
           tasten: befund.tasten, maus: befund.maus,
           saat: if seed == auto { none } else { seed },
           tempo: tempo,
@@ -475,8 +514,13 @@
 ///   `direction`, `size` and `visible` say how it starts. `figure-name` is what
 ///   the programs of other figures call it.
 /// - `actors` adds more figures, see `actor`.
-/// - `variables` gives variables a start value, `monitors` is the list of those
-///   shown on the stage; `auto` shows every one the program sets.
+/// - `variables` gives variables a start value; an array makes it a list.
+///   `monitors` names the variables and lists shown on the stage; `auto` shows
+///   every one the program sets.
+/// - `local` names the variables that every figure and every clone has for
+///   itself, Scratch's "for this sprite only".
+/// - `backdrops` is one `costume(..)` or a list of them, filling the stage. The
+///   first one shows at the start.
 /// - `start` is the typstage step on which the program starts by itself. `none`
 ///   waits for the flag.
 /// - `steps` is a list of pairs `(step, command)` for more than that, with the
@@ -509,7 +553,9 @@
   size: 100,
   visible: true,
   actors: (),
+  backdrops: (),
   variables: (:),
+  local: (),
   monitors: auto,
   start: none,
   steps: (),
@@ -527,9 +573,12 @@
   assert(seed == auto or type(seed) == int and seed >= 0, message:
     "blockstage: `seed` is a whole number from 0 on, or auto, not " + repr(seed) + ".")
   let figuren = (hauptfigur(code, figure, x, y, direction, size, visible, name: figure-name),) + actors
+  let bilder = hintergruende-lesen(backdrops)
   aufbau(
-    quelltext(code), () => nutzlast(figuren, language, variables, monitors), figuren,
-    (z, last, b) => standbild(z, last, figuren, b, luma(70%), lage: lagetext(position, language)),
+    quelltext(code), () => nutzlast(figuren, language, variables, monitors, backdrops: bilder, local: local), figuren,
+    (z, last, b) => standbild(z, last, figuren, b, luma(70%), lage: lagetext(position, language), hintergruende: bilder,
+      deutsch: language.starts-with("de")),
+    hintergruende: bilder,
     language: language, name: name, start: start, steps: steps, still: still, seed: seed, speed: speed, lage: position,
     answers: answers, height: height, stage-width: stage-width, gutter: gutter, max-scale: max-scale, unsupported: unsupported,
   )
@@ -546,7 +595,7 @@
 ) = context {
   let last = geraet-nutzlast(code, language, variables, monitors, sensors, art: art)
   let b = pruefen(last, language, unsupported)
-  geraet-standbild(rechne-bild(last + (druecke: druecke(press)), still, seed, ()), width.to-absolute(), luma(70%), art, ab: hat-ab(b))
+  geraet-standbild(rechne-bild(last + (druecke: druecke(press)), still, seed, ()), width.to-absolute(), luma(70%), art, ab: hat-ab(b), deutsch: language.starts-with("de"))
 }
 #let calliope-still = geraet-still.with("calliope")
 #let microbit-still = geraet-still.with("microbit")
@@ -586,7 +635,7 @@
     "blockstage: `seed` is a whole number from 0 on, or auto, not " + repr(seed) + ".")
   aufbau(
     quelltext(code), () => geraet-nutzlast(code, language, variables, monitors, sensors, art: art) + (druecke: druecke(press)), (),
-    (z, last, b) => geraet-standbild(z, b, luma(70%), art, ab: hat-ab(pruefen(last, language, unsupported))),
+    (z, last, b) => geraet-standbild(z, b, luma(70%), art, ab: hat-ab(pruefen(last, language, unsupported)), deutsch: language.starts-with("de")),
     language: language, name: if name == auto { art } else { name }, start: start, steps: steps, still: still, seed: seed, speed: speed,
     height: height, stage-width: stage-width, gutter: gutter, max-scale: max-scale, unsupported: unsupported,
   )

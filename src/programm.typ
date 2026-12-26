@@ -2,7 +2,7 @@
 // laeuft, wird hier zu einer Meldung, mit der man etwas anfangen kann.
 
 #import "@preview/blockst:0.4.1": blockly-parse, makecode-parse, nepo-parse, scratch-parse
-#import "figuren.typ": actor
+#import "figuren.typ": actor, hintergruende-lesen
 
 #let maschine = plugin("../assets/maschine.wasm")
 #let base64(b) = str(maschine.als_base64(b))
@@ -21,8 +21,10 @@
 }
 
 /// Die Eingabe der Maschine. Braucht einen Kontext, der Bilder wegen.
-#let nutzlast(figuren, language, variables, monitors) = (
+#let nutzlast(figuren, language, variables, monitors, backdrops: (), local: ()) = (
   art: "scratch",
+  hintergruende: backdrops.map(b => b.name),
+  eigen: if type(local) == str { (local,) } else { local },
   figuren: figuren.map(f => (
     name: f.name, x: f.x, y: f.y, richtung: f.richtung, groesse: f.groesse, sichtbar: f.sichtbar, dreh: f.dreh,
     baum: if f.code == none { () } else { scratch-parse(quelltext(f.code), language: language) },
@@ -119,7 +121,7 @@
     kopf: "Dieses Programm kann die Bühne nicht ausführen.",
     block: (nr, figur) => "Block " + str(nr) + (if figur != none { " von »" + figur + "«" }),
     unbekannt: t => "»" + t + "« ist kein Scratch-Block. Vertippt? Einen eigenen Block vorher mit »Definiere …« anlegen.",
-    fehlt: t => "»" + t + "« kennt Scratch, aber diese Bühne kann es nicht (noch nicht: Listen, Klone, Klänge, Bühnenbilder, Grafikeffekte, Farben berühren).",
+    fehlt: t => "»" + t + "« kennt Scratch, aber diese Bühne kann es nicht (nicht dabei: Klänge, Musik, Farben berühren).",
     variable: t => "»" + t + "« wird gelesen, aber nirgends gesetzt. Entweder ist ein Block vertippt, oder es fehlt »setze [" + t + " v] auf (0)« oder `variables: (\"" + t + "\": 0)`.",
     ende: t => "»" + t + "« schließt nichts. Ist der Anfang der Schleife vertippt?",
     taste: t => "Die Taste »" + t + "« gibt es nicht. Es gehen Leertaste, Pfeil nach oben, unten, links, rechts, Eingabe, beliebige und einzelne Zeichen.",
@@ -129,13 +131,17 @@
     auswahl-block: t => "In einem Auswahlfeld kann hier kein Block stecken: »" + t + "«.",
     anzeige: t => "`monitors` nennt die Variable »" + t + "«, aber das Programm hat keine mit diesem Namen.",
     doppelt: t => "»" + t + "« ist zweimal definiert.",
+    effekt: t => "Den Effekt »" + t + "« kann die Bühne nicht. Es gehen Farbe, Helligkeit und Durchsichtigkeit.",
+    hintergrund: t => (if t == "" { "Die Bühne hat keine Bühnenbilder." } else { "Ein Bühnenbild »" + t + "« gibt es nicht." })
+      + " Sie kommen mit `backdrops: (costume(read(\"wald.svg\"), name: \"Wald\"),)` dazu.",
+    eigen: t => "`local` nennt die Variable »" + t + "«, aber das Programm hat keine mit diesem Namen.",
     trotzdem: "Mit `unsupported: \"skip\"` werden diese Blöcke übersprungen.",
   ),
   en: (
     kopf: "The stage cannot run this program.",
     block: (nr, figur) => "Block " + str(nr) + (if figur != none { " of \"" + figur + "\"" }),
     unbekannt: t => "\"" + t + "\" is not a Scratch block. A typo? A custom block needs a \"define …\" first.",
-    fehlt: t => "\"" + t + "\" is a Scratch block, but this stage cannot run it (not yet: lists, clones, sounds, backdrops, graphic effects, touching colors).",
+    fehlt: t => "\"" + t + "\" is a Scratch block, but this stage cannot run it (not included: sounds, music, touching colors).",
     variable: t => "\"" + t + "\" is read but never set. Either a block is misspelled, or `set [" + t + " v] to (0)` or `variables: (\"" + t + "\": 0)` is missing.",
     ende: t => "\"" + t + "\" closes nothing. Is the start of the loop misspelled?",
     taste: t => "There is no key \"" + t + "\". Known are space, up, down, left and right arrow, enter, any and single characters.",
@@ -145,6 +151,10 @@
     auswahl-block: t => "A drop-down cannot hold a block here: \"" + t + "\".",
     anzeige: t => "`monitors` names the variable \"" + t + "\", but the program has none of that name.",
     doppelt: t => "\"" + t + "\" is defined twice.",
+    effekt: t => "The stage has no effect \"" + t + "\". Known are color, brightness and ghost.",
+    hintergrund: t => (if t == "" { "The stage has no backdrops." } else { "There is no backdrop \"" + t + "\"." })
+      + " Add them with `backdrops: (costume(read(\"forest.svg\"), name: \"forest\"),)`.",
+    eigen: t => "`local` names the variable \"" + t + "\", but the program has none of that name.",
     trotzdem: "With `unsupported: \"skip\"` these blocks are skipped.",
   ),
 )
@@ -153,7 +163,8 @@
   de: (
     kopf: "Dieses Programm kann der Calliope hier nicht ausführen.",
     unbekannt: t => "»" + t + "« ist kein MakeCode-Block. Vertippt? Der Wortlaut muss dem Editor entsprechen, etwa »zeige Zahl (0)«.",
-    fehlt: t => "»" + t + "« kennt MakeCode, aber dieser Calliope kann es nicht (noch nicht: Funk, Motoren, Servos, Grove-Sensoren, Funktionen, Listen, abbrechen).",
+    fehlt: t => "»" + t + "« kennt MakeCode, aber dieser Calliope kann es nicht (nicht dabei: Funk, Motoren, Servos, Grove-Sensoren).",
+    schleifelos: t => "»" + t + "« gehört in eine Schleife. »dauerhaft« ist keine: Es beginnt von selbst immer wieder.",
     sonstwenn: t => "»" + t + "« kann Blockst nicht setzen. Stattdessen im »ansonsten« ein neues »wenn« beginnen.",
     knopf: t => "Einen Knopf oder Pin »" + t + "« gibt es hier nicht. Es gehen A, B, A+B und P0 bis P3.",
     symbol: t => "Ein Symbol »" + t + "« gibt es nicht. Beispiele: Herz, kleines Herz, Ja, Nein, glücklich, traurig, Haus, Schmetterling.",
@@ -164,7 +175,8 @@
   en: (
     kopf: "The Calliope here cannot run this program.",
     unbekannt: t => "\"" + t + "\" is not a MakeCode block. A typo? The wording has to be the editor's, such as \"show number (0)\".",
-    fehlt: t => "\"" + t + "\" is a MakeCode block, but this Calliope cannot run it (not yet: radio, motors, servos, Grove sensors, functions, lists, break).",
+    fehlt: t => "\"" + t + "\" is a MakeCode block, but this Calliope cannot run it (not included: radio, motors, servos, Grove sensors).",
+    schleifelos: t => "\"" + t + "\" belongs into a loop. \"forever\" is none: it starts over by itself.",
     sonstwenn: t => "Blockst cannot typeset \"" + t + "\". Start a new \"if\" inside \"else\" instead.",
     knopf: t => "There is no button or pin \"" + t + "\" here. Known are A, B, A+B and P0 to P3.",
     symbol: t => "There is no icon \"" + t + "\". Examples: heart, small heart, yes, no, happy, sad, house, butterfly.",
@@ -178,13 +190,13 @@
   microbit: (
     de: (
       kopf: "Dieses Programm kann der micro:bit hier nicht ausführen.",
-      fehlt: t => "»" + t + "« kennt MakeCode, aber dieser micro:bit kann es nicht (noch nicht: Funk, Servos, Funktionen, Listen, abbrechen).",
+      fehlt: t => "»" + t + "« kennt MakeCode, aber dieser micro:bit kann es nicht (nicht dabei: Funk, Servos).",
       knopf: t => "Einen Knopf oder Pin »" + t + "« gibt es hier nicht. Es gehen A, B, A+B und P0 bis P2.",
       logo: t => "Beim Logo geht hier nur »gedrückt«, nicht »" + t + "«.",
     ),
     en: (
       kopf: "The micro:bit here cannot run this program.",
-      fehlt: t => "\"" + t + "\" is a MakeCode block, but this micro:bit cannot run it (not yet: radio, servos, functions, lists, break).",
+      fehlt: t => "\"" + t + "\" is a MakeCode block, but this micro:bit cannot run it (not included: radio, servos).",
       knopf: t => "There is no button or pin \"" + t + "\" here. Known are A, B, A+B and P0 to P2.",
       logo: t => "The logo only knows \"pressed\" here, not \"" + t + "\".",
     ),
@@ -289,20 +301,25 @@
 /// Run a program at compile time and return where it ended.
 ///
 /// The result has `figures` (a dictionary per figure with `x`, `y`,
-/// `direction`, `size`, `visible`, `says`), `variables`, `seconds`, `frames`,
-/// `running` and `trail`, the pen's lines as lists of points. Needs a context.
+/// `direction`, `size`, `visible`, `says`), `clones` (the same with `of`),
+/// `variables`, `lists`, `backdrop`, `seconds`, `frames`, `running` and `trail`, the pen's lines as lists of points. Needs a context.
 #let scratch-result(
   code, language: "en", figure: "arrow", x: 0, y: 0, direction: 90, size: 100, visible: true,
-  actors: (), variables: (:), still: auto, seed: auto, answers: (),
+  actors: (), variables: (:), local: (), backdrops: (), still: auto, seed: auto, answers: (),
 ) = {
-  let last = nutzlast((hauptfigur(code, figure, x, y, direction, size, visible),) + actors, language, variables, auto)
+  let last = nutzlast((hauptfigur(code, figure, x, y, direction, size, visible),) + actors, language, variables, auto,
+    backdrops: hintergruende-lesen(backdrops), local: local)
   let _ = pruefen(last, language, "error")
   let z = rechne-bild(last, still, seed, answers)
+  let figur(f) = (x: f.x, y: f.y, direction: f.richtung, size: f.groesse, visible: f.sichtbar,
+    costume: f.kostuem + 1, says: f.at("blase", default: none))
   (
-    figures: z.figuren.map(f => (x: f.x, y: f.y, direction: f.richtung, size: f.groesse, visible: f.sichtbar,
-      costume: f.kostuem + 1, says: f.at("blase", default: none))),
+    figures: z.figuren.filter(f => not f.klon).map(figur),
+    clones: z.figuren.filter(f => f.klon).map(f => (of: last.figuren.at(f.von).name) + figur(f)),
     variables: z.variablen.map(v => (v.name, v.wert)).to-dict(),
-    seconds: z.bild / 30, frames: z.bild, blocks: z.schritt, running: z.lebt,
+    lists: z.at("listen", default: ()).map(l => (l.name, l.werte)).to-dict(),
+    backdrop: z.hintergrund + 1,
+    seconds: z.bild / 30, frames: z.bild, blocks: z.bloecke, running: z.lebt,
     trail: z.spur.filter(s => s.at(0) == 0).map(s => s.at(4).chunks(2)),
   )
 }
@@ -323,6 +340,7 @@
   (
     leds: z.geraet.led.chunks(5), rgb: z.geraet.rgb, tone: z.geraet.ton,
     variables: z.variablen.map(v => (v.name, v.wert)).to-dict(),
+    lists: z.at("listen", default: ()).map(l => (l.name, l.werte)).to-dict(),
     seconds: z.bild / 30, blocks: z.bloecke, running: z.lebt,
   )
 }

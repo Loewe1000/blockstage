@@ -183,6 +183,14 @@ impl Bauer<'_> {
                 Self::merke(&mut self.p.knoepfe, "logo");
                 Aus::Gedrueckt("logo".into())
             }
+            "lists_length" => Aus::Lang(self.block_liste(id, e)),
+            // Gezaehlt wird im Editor ab 0, in der Maschine ab 1.
+            "lists_index_get" => { let l = self.block_liste(id, e); Aus::Element(l, Self::ab_eins(self.eingabe(e.get(1)))) }
+            "array_removeat" => { let l = self.block_liste(id, e); Aus::Nimm(l, Self::ab_eins(self.eingabe(e.get(1)))) }
+            "array_pickRandom" => Aus::Element(self.block_liste(id, e), Box::new(fest_text("random"))),
+            "array_pop" => Aus::Nimm(self.block_liste(id, e), Box::new(fest_text("last"))),
+            "array_shift" => Aus::Nimm(self.block_liste(id, e), zahl(1.0)),
+            "array_indexof" => { let l = self.block_liste(id, e); Aus::Bin(Rechne::Minus, Box::new(Aus::Position(l, a!(1))), zahl(1.0)) }
             "device_heading" => self.mc_fuehler(6),
             "device_get_running_time" | "control_running_time" =>
                 Aus::Fkt(Fkt::Runde, Box::new(Aus::Bin(Rechne::Mal, Box::new(Aus::Stoppuhr), zahl(1000.0)))),
@@ -202,6 +210,7 @@ impl Bauer<'_> {
             _ => { self.klage("fehlt", als_text(b)); fest_text("") }
         })
     }
+    fn ab_eins(a: Aus) -> Box<Aus> { Box::new(Aus::Bin(Rechne::Plus, Box::new(a), zahl(1.0))) }
     fn mc_fuehler(&mut self, i: usize) -> Aus {
         Self::merke(&mut self.p.fuehler, FUEHLER[i]);
         Aus::Fuehler(i)
@@ -209,9 +218,20 @@ impl Bauer<'_> {
 
     /// Rumpf einer Schleife, danach zurueck zum Kopf. Gibt das Ende an.
     fn mc_rumpf(&mut self, b: &J, kopf: usize) -> usize {
+        self.mc_rumpf_mit(b, kopf, None)
+    }
+    /// `weiter`: Diese Variable zaehlt nach jedem Durchlauf eins hoch.
+    fn mc_rumpf_mit(&mut self, b: &J, kopf: usize, weiter: Option<usize>) -> usize {
+        self.offen.push((matches!(self.p.ops[kopf].tu, Tu::Zaehle(_)), vec![], vec![]));
         self.folge(b.get("body").liste());
+        let (zaehler, raus, fort) = self.offen.pop().unwrap();
+        let hier = self.hier();
+        for i in fort { self.p.ops[i].tu = Tu::Sprung(hier); }
+        if let Some(v) = weiter { self.still(Tu::Var(v, *zahl(1.0), true)); }
         self.still(Tu::Zurueck(kopf));
-        self.hier()
+        let ende = self.hier();
+        for i in raus { self.p.ops[i].tu = Tu::Raus(zaehler, ende); }
+        ende
     }
 
     pub(super) fn mc_anweisung(&mut self, b: &J) {
@@ -273,6 +293,12 @@ impl Bauer<'_> {
             }
             "variables_set" | "variables_change" => {
                 let n = self.wahl(e.first());
+                if let Some(l) = self.liste(&n) {
+                    let leer = e.get(1).is_some_and(|x| matches!(x.get("nested").get("id").str(), "lists_create_empty" | "lists_create_with"));
+                    if !leer { self.klage("fehlt", als_text(b)); }
+                    self.op(Tu::Leere(l));
+                    return;
+                }
                 let v = self.var(&n);
                 self.gesetzt[v] = true;
                 Tu::Var(v, a!(1), id == "variables_change")
@@ -299,13 +325,40 @@ impl Bauer<'_> {
                 let g = a!(1);
                 self.still(Tu::Var(v, *zahl(0.0), false));
                 let kopf = self.op(Tu::Fuer(v, g.clone(), 0));
-                self.folge(b.get("body").liste());
-                self.still(Tu::Var(v, *zahl(1.0), true));
-                self.still(Tu::Zurueck(kopf));
-                let ende = self.hier();
+                let ende = self.mc_rumpf_mit(b, kopf, Some(v));
                 self.p.ops[kopf].tu = Tu::Fuer(v, g, ende);
                 return;
             }
+            "pxt_controls_for_of" => {
+                let n = self.wahl(e.first());
+                let v = self.var(&n);
+                self.gesetzt[v] = true;
+                let l = self.block_liste(id, &e);
+                let k = self.var(&format!("\0{}", self.zeile));
+                self.stumm.push(k);
+                self.still(Tu::Var(k, *zahl(1.0), false));
+                let g = Aus::Lang(l);
+                let kopf = self.op(Tu::Fuer(k, g.clone(), 0));
+                self.still(Tu::Var(v, Aus::Element(l, Box::new(Aus::Var(k))), false));
+                let ende = self.mc_rumpf_mit(b, kopf, Some(k));
+                self.p.ops[kopf].tu = Tu::Fuer(k, g, ende);
+                return;
+            }
+            "break_keyword" | "continue_keyword" => {
+                let i = self.op(Tu::Ende);
+                match self.offen.last_mut() {
+                    Some(o) => if id == "break_keyword" { o.1.push(i) } else { o.2.push(i) },
+                    None => self.klage("schleifelos", als_text(b)),
+                }
+                return;
+            }
+            "array_push" => { let l = self.block_liste(id, &e); Tu::Dazu(l, a!(1)) }
+            "array_insertAt" => { let l = self.block_liste(id, &e); let n = *Self::ab_eins(a!(1)); Tu::Fuege(l, n, a!(2)) }
+            "lists_index_set" => { let l = self.block_liste(id, &e); let n = *Self::ab_eins(a!(1)); Tu::Ersetze(l, n, a!(2)) }
+            "array_removeat_statement" => { let l = self.block_liste(id, &e); Tu::Streiche(l, *Self::ab_eins(a!(1))) }
+            "array_pop_statement" => Tu::Streiche(self.block_liste(id, &e), fest_text("last")),
+            "array_shift_statement" => Tu::Streiche(self.block_liste(id, &e), *zahl(1.0)),
+            "array_reverse" => Tu::Kehre(self.block_liste(id, &e)),
             "controls_if" => { let c = a!(0); self.falls(b, c); return; }
             "scratchblocks:end" => { self.klage("ende", als_text(b)); return; }
             "unrecognized" => {

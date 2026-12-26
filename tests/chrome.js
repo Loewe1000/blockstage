@@ -387,8 +387,38 @@ async function leiste(h) {
     pruefe("Leiste setzt Block " + z, a.bloecke === z && b.bloecke === z && a.n === b.n, [a.bloecke, b.bloecke]);
   }
 }
+const klonstand = k => k.ev(`(() => { const b = ${RAHMEN}[0].contentWindow.buehne.stand; return { klone: b.figuren.filter(f => f.klon).map(f => [f.x, f.y, f.effekt]), n: b.bild, listen: b.listen, hg: b.hintergrund }; })()`);
+async function klone(h) {
+  await h.auf(17, 1); await h.knopf("haupt"); await schlaf(1500);
+  const s = await klonstand(h.c);
+  pruefe("Klone fallen", s.klone.length >= 4 && s.klone.length < 12 && new Set(s.klone.map(k => k[1])).size > 3, s);
+  pruefe("Klone behalten ihre Farbe", new Set(s.klone.map(k => JSON.stringify(k[2]))).size > 3, s.klone.map(k => k[2]));
+  // Im Bild muessen verschiedene Farben zu sehen sein, dahinter das Buehnenbild.
+  const f = await h.c.ev(`(() => { const d = ${RAHMEN}[0].contentDocument, t = new Set();
+    for (const c of d.querySelectorAll("canvas")) { const p = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+      for (let i = 0; i < p.length; i += 4) if (p[i + 3] > 250) t.add((p[i] >> 5) + "," + (p[i + 1] >> 5) + "," + (p[i + 2] >> 5)); }
+    return { farben: t.size, grund: [...d.querySelectorAll("*")].some(e => /url/.test(getComputedStyle(e).backgroundImage)) }; })()`);
+  pruefe("gezeichnet in mehreren Farben vor dem Bühnenbild", f.farben > 4 && f.grund, f);
+  await schlaf(3000);
+  pruefe("und verschwinden wieder", (await klonstand(h.c)).klone.length < 12, (await klonstand(h.c)).klone.length);
+  if (process.env.BILDK) fs.writeFileSync(process.env.BILDK, Buffer.from(await h.c.bild(), "base64"));
+  await h.auf(18, 1); await h.knopf("haupt");
+  await h.bis(`${RAHMEN}[0].contentWindow.buehne.lauf.z === "ende"`, 15000);
+  const l = await klonstand(h.c), text = await h.c.ev(`${RAHMEN}[0].contentDocument.querySelector("#listen").innerText`);
+  pruefe("Liste gefüllt", l.listen[0].laenge === 10, l.listen);
+  pruefe("Anzeige der Liste mit Namen und Länge", /Zahlen/.test(text) && /10/.test(text), text);
+  if (process.env.BILDL) fs.writeFileSync(process.env.BILDL, Buffer.from(await h.c.bild(), "base64"));
+}
+async function klonepult(h) {
+  await h.auf(17, 1); await h.c.taste("n");
+  const p = await h.c.zweites(); await p.ev(FEHLER);
+  await h.bis(`${RAHMEN}.length > 0`, 15000, p); await schlaf(1500); await p.taste("m"); await schlaf(600);
+  await h.knopf("haupt", p); await schlaf(1800); await h.knopf("haupt", p); await schlaf(700);
+  const a = await klonstand(p), b = await klonstand(h.c);
+  pruefe("Saal zeigt dieselben Klone", a.klone.length > 3 && JSON.stringify(a) === JSON.stringify(b), [a, b]);
+}
 const medienpult = h => medien(h, true), mediensaal = h => medien(h, false);
-const alle = { fuehrung, dazu, leiste, geraete, mediensaal, medienpult, tasten, endlos, frage, einzeln, gleiten, pult, calliope, calliopepult, welten };
+const alle = { fuehrung, dazu, leiste, geraete, mediensaal, medienpult, tasten, endlos, frage, einzeln, gleiten, pult, calliope, calliopepult, welten, klone, klonepult };
 const nur = process.argv.slice(3);
 Promise.all(Object.keys(alle).filter(k => !nur.length || nur.includes(k)).map(k =>
   mit(alle[k]).catch(e => { schlecht++; console.log("FEHLER " + k + ": " + e.stack.split("\n").slice(0, 3).join(" | ")); })))

@@ -107,6 +107,8 @@ Each has two companions that need no slide. `scratch-still(..)` is the stage as 
 | `figure`, `x`, `y`, `direction`, `size` | the main figure: `arrow`, `beetle`, `beetle2`, `ball`, `paddle`, `box`, `turtle`, or `costume(read("ship.svg"), width: 48)` |
 | `actors`, `figure-name` | more figures with programs of their own, and what they call the main figure |
 | `variables`, `monitors` | start values, and which variables are shown |
+| `local` | variables of which every figure and every clone has its own, such as `("speed",)` |
+| `backdrops` | `costume(read("forest.svg"), name: "forest")`, or a list of them |
 | `position` | `true` shows x, y and direction |
 | `start`, `steps` | when the program runs, see above |
 | `speed` | `"slow"`, `"medium"`, `"full"` or `auto` |
@@ -116,7 +118,10 @@ Each has two companions that need no slide. `scratch-still(..)` is the stage as 
 | `unsupported` | `"skip"` runs a program without the blocks the stage does not know, instead of an error |
 | `name` | needed only for two stages on one slide |
 
-All stages share the arguments from `variables` on, except `position`, which only Scratch and the turtle have.
+Lists get start values like variables, `variables: (numbers: (3, 1, 4))`, and are shown on the stage as well.
+
+All stages share the arguments from `variables` on, except `local` and `backdrops`, which only Scratch has, and
+`position`, which only Scratch and the turtle have.
 
 ## Calliope mini and micro:bit
 
@@ -218,9 +223,10 @@ Blocks have different names from task to task; `commands: ("hüpfe weiter": "for
 
 ## Limits
 
-- **Scratch:** no lists, clones, sounds, backdrops, graphic effects or touching colours. Touching works with a rectangle
-  or circle, not with the exact outline.
-- **Calliope mini and micro:bit:** no radio, motors, Grove sensors, lists, functions or "else if".
+- **Scratch:** no sounds, no music and no touching colours. Of the graphic effects there are color, brightness and ghost.
+  Touching works with a rectangle or circle, not with the exact outline.
+- **Calliope mini and micro:bit:** no radio, motors, Grove sensors or functions. "else if" cannot be typeset by
+  Blockst 0.4.1; put a new "if" inside "else" instead.
 - **Robot and turtle:** no jumping, platforms, lists or "else if". Blocks Blockst does not know are typeset in grey.
 - A block that cannot run is reported when the deck is compiled, with its number and the reason.
 - Display times and note lengths have not been compared with real devices.

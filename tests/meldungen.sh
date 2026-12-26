@@ -20,9 +20,11 @@ pruefe() {
 }
 K='Wenn die grüne Flagge angeklickt\n'
 fall 'Block 2: »hüpfe« ist kein Scratch-Block' '' "${K}hüpfe"
-fall 'aber diese Bühne kann es nicht' '' "${K}erzeuge Klon von [mir selbst v]"
+fall 'aber diese Bühne kann es nicht' '' "${K}spiele Klang [Meow v]"
 fall '»Punkte« wird gelesen, aber nirgends gesetzt' '' "${K}sage (Punkte)"
 fall 'Eine Figur »Ball« gibt es nicht' '' "${K}wiederhole bis <wird [Ball v] berührt?>\ngehe (1) er Schritt\nende"
+fall 'Ein Bühnenbild »Wald« gibt es nicht' 'backdrops: (costume(name: "Tag", "<svg></svg>"),),' "${K}wechsle zu Bühnenbild [Wald v]"
+fall 'nennt die Variable »tempo«' 'local: ("tempo",),' "${K}setze [n v] auf (1)"
 fall 'schließt nichts' '' "${K}gehe (10) er Schritt\nende"
 fall 'Die Taste »F13« gibt es nicht' '' "${K}warte bis <Taste [F13 v] gedrückt?>"
 fall 'keine mit diesem Namen' 'monitors: ("Leben",),' "${K}setze [n v] auf (1)"
@@ -30,8 +32,9 @@ fall 'is no SVG text' 'figure: costume("katze.svg"),' "${K}gehe (1) er Schritt"
 scratch=scratch-still
 gfall() { scratch=calliope-still; fall "$@"; scratch=scratch-still; }
 gfall '»hüpfe« ist kein MakeCode-Block' '' 'hüpfe'
-gfall 'dieser Calliope kann es nicht' '' '(4) -mal wiederholen\nabbrechen\nende'
+gfall 'dieser Calliope kann es nicht' '' 'Nachricht [los] über Funk senden'
 gfall 'im »ansonsten« ein neues »wenn« beginnen' '' 'wenn <wahr> dann\nansonsten wenn <wahr> dann\nende'
+gfall '»abbrechen« gehört in eine Schleife' '' 'dauerhaft\nabbrechen\nende'
 gfall 'Ein Symbol »Hrz« gibt es nicht' '' 'zeige Symbol [Hrz v]'
 gfall 'braucht 25 Zeichen' '' 'zeige LEDs [#.#]'
 gfall 'Die Bewegung »6g« gibt es hier nicht' '' 'wenn [6g v]\nende'

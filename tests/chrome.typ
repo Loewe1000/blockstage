@@ -189,3 +189,31 @@ sonst
 Ende
 Zeige Text "ab"
 ```)
+
+== Klone
+#scratch-stage(language: "de", backdrops: costume("<svg xmlns='http://www.w3.org/2000/svg' width='480' height='360'><rect width='480' height='360' fill='#224466'/></svg>"), ```
+Wenn die grüne Flagge angeklickt
+verstecke dich
+wiederhole fortlaufend
+  gehe zu x: (Zufallszahl von (-200) bis (200)) y: (170)
+  ändere Effekt [Farbe v] um (20)
+  erzeuge Klon von [mir selbst v]
+  warte (0.2) Sekunden
+ende
+
+Wenn ich als Klon entstehe
+zeige dich
+wiederhole (40) mal
+  ändere y um (-8)
+ende
+lösche diesen Klon
+```)
+
+== Liste
+#scratch-stage(language: "de", variables: (Zahlen: (4, 9)), ```
+Wenn die grüne Flagge angeklickt
+wiederhole (8) mal
+  füge (Länge von [Zahlen v]) zu [Zahlen v] hinzu
+ende
+ersetze Element (1) von [Zahlen v] durch [x]
+```)

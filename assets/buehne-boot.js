@@ -47,8 +47,9 @@ buehne.style.cssText = "left:" + DATEN.buehne.x + "px;top:" + DATEN.buehne.y + "
   + "px;font-size:" + 16 * E + "px";
 function leinwand() { var c = neu("canvas", {}, buehne); return { el: c, x: c.getContext("2d") }; }
 var spurbild = leinwand(), figurbild = leinwand();
-var blasen = neu("div", {}, buehne), werte = neu("div", { id: "werte" }, buehne);
-werte.style.cssText = "left:" + 6 * E + "px;top:" + 6 * E + "px;font-size:" + 15 * E + "px";
+var blasen = neu("div", {}, buehne), anzeigen = neu("div", { id: "anzeigen" }, buehne);
+var werte = neu("div", { id: "werte" }, anzeigen), listen = neu("div", { id: "listen" }, anzeigen);
+anzeigen.style.cssText = "left:" + 6 * E + "px;top:" + 6 * E + "px;font-size:" + 15 * E + "px";
 var frage = neu("div", { id: "frage", hidden: "" }, buehne);
 var feld = neu("input", { type: "text", autocomplete: "off", "aria-label": wort("Antwort", "Answer") }, frage);
 neu("button", { type: "button", text: "OK" }, frage).addEventListener("click", antworte);
@@ -58,6 +59,7 @@ if (DATEN.uebersprungen.length) buehne.title = DATEN.uebersprungen.join("\n");
 
 document.documentElement.style.setProperty("--wert", DATEN.farben[0]);
 document.documentElement.style.setProperty("--marke", DATEN.farben[1]);
+document.documentElement.style.setProperty("--liste", DATEN.geraet ? DATEN.farben[0] : "#d9581f");
 
 // ── Das Gitter des Roboters ───────────────────────────────────────────────
 var T = DATEN.texte, gitter = null, ergebnis = null;
@@ -611,10 +613,32 @@ function feinheit(px) {
   gemalt = -1; malen = true;
 }
 function flaeche(x) { var k = E * fein; x.setTransform(k, 0, 0, -k, B / 2 * k, H / 2 * k); }
-function kostuem(x, f, k, px, py, dreh, groesse, spiegel) {
+// Bilder mit Farb- oder Helligkeitseffekt. Von Hand gerechnet, denn Safari
+// kennt den Filter der Leinwand nicht.
+var gefaerbt = {}, gefaerbtZahl = 0;
+function faerbe(b, f, k, m) {
+  var name = f + "," + k + "," + m;
+  if (gefaerbt[name]) return gefaerbt[name];
+  if (gefaerbtZahl++ > 300) { gefaerbt = {}; gefaerbtZahl = 0; }
+  var c = document.createElement("canvas"), x = c.getContext("2d"), z = Math.min(1, 512 / Math.max(b.naturalWidth, b.naturalHeight));
+  c.width = Math.max(1, Math.round(b.naturalWidth * z)); c.height = Math.max(1, Math.round(b.naturalHeight * z));
+  x.drawImage(b, 0, 0, c.width, c.height);
+  try {
+    var d = x.getImageData(0, 0, c.width, c.height), p = d.data;
+    for (var i = 0; i < p.length; i += 4) {
+      if (!p[i + 3]) continue;
+      var r = p[i], g = p[i + 1], bl = p[i + 2];
+      for (var j = 0; j < 3; j++) p[i + j] = m[j * 5] * r + m[j * 5 + 1] * g + m[j * 5 + 2] * bl + m[j * 5 + 4] * 255;
+    }
+    x.putImageData(d, 0, 0);
+  } catch (e) { return gefaerbt[name] = b; }
+  return gefaerbt[name] = c;
+}
+function kostuem(x, f, k, px, py, dreh, groesse, spiegel, effekt) {
   var b = bilder[f][k], m = DATEN.programm.figuren[f].kostueme[k];
   if (!b || !b.complete || !b.naturalWidth) return;
   x.save();
+  if (effekt) { x.globalAlpha = effekt[0]; if (effekt[1]) b = faerbe(b, f, k, effekt[1]); }
   x.translate(px, py); x.rotate(-dreh * Math.PI / 180);
   x.scale((spiegel ? -1 : 1) * groesse / 100, -groesse / 100);
   x.drawImage(b, -m.b / 2, -m.h / 2, m.b, m.h);
@@ -634,7 +658,7 @@ function maleSpur() {
   flaeche(x);
   for (; gemalt < spur.length; gemalt++) {
     var s = spur[gemalt];
-    if (s[0] === 1) kostuem(x, s[1], s[2], s[3], s[4], s[5], s[6], s[7]);
+    if (s[0] === 1) kostuem(x, s[1], s[2], s[3], s[4], s[5], s[6], s[7], s[8]);
     else strich(x, s, s[4]);
   }
 }
@@ -643,12 +667,13 @@ function maleFiguren() {
   var x = figurbild.x;
   x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, figurbild.el.width, figurbild.el.height);
   flaeche(x);
-  for (var i = S.figuren.length - 1; i >= 0; i--) {
-    var f = S.figuren[i];
-    if (f.sichtbar) kostuem(x, i, f.kostuem, f.x, f.y, f.dreh, f.groesse, f.spiegel);
-  }
+  S.figuren.filter(function (f) { return f.sichtbar; }).sort(function (a, b) { return b.ebene - a.ebene; }).forEach(function (f) {
+    kostuem(x, f.von, f.kostuem, f.x, f.y, f.dreh, f.groesse, f.spiegel, f.effekt);
+  });
+  var h = DATEN.hintergruende || [];
+  if (h.length && S.hintergrund !== altHinter) { altHinter = S.hintergrund; buehne.style.backgroundImage = "url(\"" + h[altHinter] + "\")"; }
 }
-var altBlasen = "", altWerte = "", altMarken = "", altStand = "", altFrage = null;
+var altHinter = -1, altListen = "", altBlasen = "", altWerte = "", altMarken = "", altStand = "", altFrage = null;
 function male() {
   if (G) maleGeraet(); else if (T) maleGitter(); else maleFiguren();
   maleBlasen();
@@ -664,6 +689,18 @@ function male() {
     altWerte = marke; werte.textContent = "";
     w.forEach(function (v) { var d = neu("div", { text: v.name + " " }, werte); neu("b", v.lage || v.traegt ? { text: v.anzeige, class: v.lage ? "lage" : "traegt" } : { text: v.anzeige }, d); });
   }
+  var l = (S.listen || []).filter(function (l) { return l.da; });
+  marke = JSON.stringify(l);
+  if (marke !== altListen) {
+    altListen = marke; listen.textContent = "";
+    l.forEach(function (l) {
+      var d = neu("div", { class: "liste" }, listen);
+      neu("span", { text: l.name }, d);
+      var t = neu("ol", {}, d);
+      l.zeilen.forEach(function (z, i) { var e = neu("li", {}, t); neu("i", { text: String(l.ab + i + (G ? 0 : 1)) }, e); neu("b", { text: z || "\u00a0" }, e); });
+      neu("em", { text: wort("Länge ", "length ") + l.laenge }, d);
+    });
+  }
   if ((S.frage || null) !== altFrage) {
     altFrage = S.frage || null; frage.hidden = altFrage === null;
     if (altFrage !== null && document.hasFocus()) feld.focus();
@@ -674,7 +711,7 @@ function maleBlasen() {
   var l = [];
   S.figuren.forEach(function (f, i) {
     var t = f.blase || (i === 0 && S.frage) || null;
-    if (t && f.sichtbar) l.push([i, t, !!f.denkt, f.x, f.y, f.groesse, f.kostuem]);
+    if (t && f.sichtbar) l.push([f.von, t, !!f.denkt, f.x, f.y, f.groesse, f.kostuem]);
   });
   var marke = JSON.stringify(l);
   if (marke === altBlasen) return;

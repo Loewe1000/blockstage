@@ -38,9 +38,21 @@
   gleich("Während", var("setze [n v] auf (1)\nwährend <(n) < (100)>\n  setze [n v] auf ((n) × (3))\nende"), (n: "243"))
   gleich("Verschachtelt", var("für [i v] von 0 bis (2)\n  (3) -mal wiederholen\n    ändere [n v] um (i)\n  ende\nende"), (i: "3", n: "9"))
   gleich("Wenn und ansonsten", var("wenn <(1) > (2)> dann\n  setze [a v] auf (1)\nansonsten\n  setze [a v] auf (2)\nende"), (a: "2"))
+  gleich("Abbrechen", var("für [i v] von 0 bis (9)\n  wenn <(i) = (3)> dann\n    abbrechen\n  ende\n  ändere [s v] um (i)\nende"), (i: "3", s: "3"))
+  gleich("Fortsetzen", var("für [i v] von 0 bis (4)\n  wenn <(i) = (3)> dann\n    fortsetzen\n  ende\n  ändere [s v] um (i)\nende"), (i: "5", s: "7"))
+  gleich("Abbrechen gilt für die innere Schleife", var("(3) -mal wiederholen\n  während <wahr>\n    ändere [n v] um (1)\n    abbrechen\n  ende\n  ändere [m v] um (1)\nende"), (n: "3", m: "3"))
+  let feld = lauf("setze [l v] auf (leeres Array)\n(l) füge Wert (5) am Ende hinzu\n(l) füge Wert (7) am Ende hinzu\nsetze [k v] auf (Array-Länge (l))\nfür Element [w v] von (l)\n  ändere [s v] um (w)\nende")
+  gleich("Array", (feld.lists, feld.variables), ((l: ("5", "7")), (k: "2", w: "7", s: "12")))
   gleich("Warten bis", var("beim Start\n  warten bis <Knopf [A v] ist geklickt>\n  setze [a v] auf (1)\nende", still: 1), (a: "0"))
   gleich("dauerhaft beginnt nach »beim Start«", var("dauerhaft\n  ändere [n v] um (1)\n  pausiere (ms) (1000)\nende\nbeim Start\n  pausiere (ms) (2000)\n  setze [n v] auf (10)\nende", still: 2.5), (n: "11"))
   gleich("alle 500 ms", var("alle (500) ms\n  ändere [n v] um (1)\nende", still: 5.1), (n: "11"))
+
+  // Erst ein Blockst nach 0.4.5 liest »ansonsten wenn«; bis dahin meldet es sich (meldungen.sh).
+  import "@preview/blockst:0.4.1": makecode-parse
+  let zweige = "wenn <(n) > (10)> dann\n  setze [a v] auf (1)\nansonsten wenn <(n) > (5)> dann\n  setze [a v] auf (2)\nansonsten wenn <(n) > (2)> dann\n  setze [a v] auf (3)\nansonsten\n  setze [a v] auf (4)\nende"
+  if "else-ifs" in makecode-parse(zweige, language: "de").first() {
+    gleich("Ansonsten wenn", (11, 6, 3, 1).map(n => var(zweige, variables: (n: n)).a), ("1", "2", "3", "4"))
+  }
 
   // ── Rechnen ──
   let op(t) = var("setze [a v] auf " + t).a
