@@ -92,6 +92,23 @@ gleich("Lage", bild(np("Warte bis gib geschüttelt Lage\nZeige Bild Herz", press
     gleich("Für Wert aus Liste", v(" Variable s : Zahl ← 0\n Variable l : Liste Zahl ← (Liste : Zahl ← 2 3 4)\nFür Wert Zahl i aus der Liste l\n  Erhöhe s um i"), (i: "4", s: "9"))
     gleich("LED einzeln", bild(np("Setze LED x 1 y 0 Helligkeit 9")), ".#...|.....|.....|.....|.....")
     gleich("Note A#4", np("Spiele ganze Note A#4", still: 0.5).tone, 466)
+    // Funktionen
+    let f(ab, funktionen, ..a) = np("  Variable a : Zahl ← 0\n" + ab + "\n" + funktionen, ..a)
+    let doppelt = "Funktion doppelt\n  Variable x : Zahl\ngib zurück x + x\n"
+    gleich("Funktion mit Ergebnis", f("  Setze a auf doppelt(doppelt(3)) + doppelt(1)", doppelt).variables, (a: "14"))
+    gleich("Funktion ohne Ergebnis, vor dem Start", roberta-result("Funktion mehr\n  Variable um : Zahl\n  Erhöhe a um um\nStart\n  Variable a : Zahl ← 1\n  Wiederhole 3 mal\n    mehr(2)").variables, (a: "7"))
+    gleich("Parameter lässt sich ändern, die Variable gleichen Namens bleibt", f("  Setze a auf 5\n  Erhöhe a um neu(1)", "Funktion neu\n  Variable a : Zahl\n  Erhöhe a um 10\ngib zurück a").variables, (a: "16"))
+    let fak = "Funktion fak\n  Variable n : Zahl\n  wenn n < 2 gib zurück 1\ngib zurück n × fak(n - 1)\n"
+    let fib = "Funktion fib\n  Variable n : Zahl\n  wenn n < 2 gib zurück n\ngib zurück fib(n - 1) + fib(n - 2)\n"
+    gleich("Ruft sich selbst auf", (f("  Setze a auf fak(5)", fak).variables.a, f("  Setze a auf fib(9)", fib).variables.a), ("120", "34"))
+    gleich("Schleife in einer Funktion, die sich selbst aufruft", f("  Setze a auf baum(3, 0)", "Funktion baum\n  Variable n : Zahl\n  Variable s : Zahl\n  Setze s auf 1\n  Zähle i von 0 solange Zähler < n mit Schrittweite 1\n    Erhöhe s um baum(i, 0)\ngib zurück s").variables.a, "8")
+    gleich("Bis eine Funktion wahr wird", f("  Wiederhole bis gross(a)\n    Erhöhe a um 1", "Funktion gross\n  Variable n : Zahl\ngib zurück logischer Wert n > 6").variables, (a: "7"))
+    gleich("Warten, bis eine Funktion wahr wird", { let r = f("  Warte bis unten()\n  Setze a auf 1", "Funktion unten\ngib zurück Taste A gedrückt?", press: ((0.5, "A"),), still: 1); r.variables }, (a: "1"))
+    gleich("Der zweite Teil von und und oder läuft nur, wenn es auf ihn ankommt", ("falsch und zaehle()", "wahr oder zaehle()", "wahr und zaehle()").map(b => f("  wenn " + b + "\n    Erhöhe a um 10", "Funktion zaehle\n  Erhöhe a um 1\ngib zurück wahr").variables.a), ("0", "10", "11"))
+    gleich("Sonst wenn mit Funktion", f("  wenn doppelt(1) = 3\n    Setze a auf 1\n  sonst wenn doppelt(2) = 4\n    Setze a auf 2\n  sonst\n    Setze a auf 3", doppelt).variables, (a: "2"))
+    gleich("Vorzeitig hinaus, auch aus einer Schleife", f("  bis(3)\n  Erhöhe a um 100", "Funktion bis\n  Variable n : Zahl\n  Wiederhole unendlich oft\n    Erhöhe a um 1\n    wenn a = n gib zurück").variables, (a: "103"))
+    gleich("Entweder oder", ("wahr", "falsch").map(b => op("(teste " + b + " wenn wahr 1 wenn falsch 2)")), ("1", "2"))
+    gleich("Eine Liste geht als sie selbst hinein", roberta-result("Start\n  Variable l : Liste Zahl ← (Liste : Zahl ← 1 2 3)\n  Variable a : Zahl ← 0\n  kuerze(l)\n  Setze a auf (Länge von l) + laenge(l)\nFunktion kuerze\n  Variable q : Liste Zahl\n  von der Liste q entferne erstes\nFunktion laenge\n  Variable q : Liste Zahl\ngib zurück Länge von q").variables.a, "4")
     let p = bl.nepo-project(read("roberta.xml").replace("mbedActions_motor_on", "mbedActions_display_clear"))
     gleich("Projektdatei", (p.unknown, bild(roberta-result(p.scripts.first(), press: ((0.5, "B"),), still: 0.6))), ((), ".....|.#.#.|.###.|..#..|....."))
   }

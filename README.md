@@ -235,7 +235,7 @@ Blockst newer than 0.4.5; see the [manual](docs/anleitung.md).
 - **Scratch:** no sounds, music, video or dragging. Of the graphic effects there are color, brightness and ghost.
 - **Calliope mini and micro:bit:** no radio, motors or Grove sensors. "else if", functions and filled arrays cannot be
   typeset by Blockst 0.4.1; put a new "if" inside "else" instead.
-- **Open Roberta:** no functions, motors or radio.
+- **Open Roberta:** no motors or radio. Functions need a Blockst after 0.4.5; one cannot return a list.
 - **Robot and turtle:** no jumping, platforms, lists or "else if". Blocks Blockst does not know are typeset in grey.
 - A block that cannot run is reported when the deck is compiled, with its number and the reason.
 - Display times and note lengths have not been compared with real devices.

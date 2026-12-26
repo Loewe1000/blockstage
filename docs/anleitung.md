@@ -185,7 +185,12 @@ Calliope, Licht und Lautstärke gehen aber von 0 bis 100 Prozent.
 - Geht: Bilder, Animation, Text und Zeichen, eine RGB-LED, Noten, Tasten, Pins, Lage, Kompass, Lautstärke,
   Licht, Temperatur, Beschleunigung, Zeitgeber, alle Schleifen, Warten, Variablen, Listen, Rechnen, Zufall. Mit einem Blockst nach 0.4.5 auch »sonst wenn«,
   »Für Wert … aus der Liste«, Abbrechen, Rest, Wurzel, Winkel, Runden, »Erstelle Text aus«, einzelne LEDs und Töne.
-- Geht nicht: Funk, Motoren, Grove-Sensoren, Funktionen. Unbekannten Text meldet Blockst selbst, auf
+- Funktionen (ab dem nächsten Blockst): `Funktion quadrat`, darunter eingerückt die Parameter als
+  `Variable seite : Zahl` und der Rumpf, am Ende `gib zurück seite × seite`. Aufruf `quadrat(3)`, ohne Ergebnis
+  `blinken()`. Früher hinaus geht es mit `wenn … gib zurück …`. Eine Funktion darf sich selbst aufrufen. Listen
+  gehen als Parameter, nicht als Ergebnis. Markiert ist beim Aufruf erst der Block, dann das Innere der Funktion,
+  bei »gib zurück« die ganze Funktion und danach wieder der Block, der das Ergebnis braucht.
+- Geht nicht: Funk, Motoren, Grove-Sensoren. Unbekannten Text meldet Blockst selbst, auf
   Englisch und mit Zeilennummer.
 - Anzeigedauern und Notenlängen sind am echten Gerät nicht nachgemessen.
 

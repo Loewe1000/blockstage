@@ -162,6 +162,11 @@ pub enum Tu {
     /// Aus der innersten Schleife hinaus. Hat sie einen Zaehler?
     Raus(bool, usize),
     Rufe(usize, Vec<Aus>),
+    /// Eine Funktion von Open Roberta: Ihre Parameter sind Variablen und
+    /// Listen (Parameter, womit), das Ergebnis landet in einer Variablen.
+    Funktion { proz: usize, werte: Vec<(usize, Aus)>, listen: Vec<(usize, usize)>, platz: Option<usize> },
+    /// Beendet die Funktion mit diesem Ergebnis.
+    Gib(Aus),
     // Calliope
     /// Wert, Millisekunden je Spalte, Zahl?
     Schrift(Aus, Aus, bool),
@@ -272,6 +277,8 @@ pub struct Programm {
     pub ops: Vec<Op>,
     pub skripte: Vec<Skript>,
     pub prozeduren: Vec<usize>,
+    /// Je Prozedur die Variablen und Listen, die nur ihr gehoeren.
+    pub lokal: Vec<(Vec<usize>, Vec<usize>)>,
     pub figuren: Vec<FigurDef>,
     pub variablen: Vec<(String, Wert, bool)>,
     /// Variablen, die jede Figur und jeder Klon fuer sich hat.
@@ -339,6 +346,9 @@ struct Bauer<'a> {
     buehne: Option<usize>,
     procs: Vec<Proz>,
     params: Vec<String>,
+    /// Die Funktion, in der gerade gelesen wird: Name, Nummer, gibt sie etwas zurueck?
+    funktion: Option<(String, usize, bool)>,
+    funktionen: Vec<nepo::Funktion>,
     gesetzt: Vec<bool>,
     gelesen: Vec<(usize, usize, u32)>,
     zeile: u32,
@@ -1015,7 +1025,7 @@ pub fn baue(q: &J) -> Programm {
         p: Programm::default(), figur: 0,
         buehne: figuren.iter().position(|f| f.get("buehne").bool(false)),
         namen: figuren.iter().map(|f| f.get("name").str().to_string()).collect(),
-        procs: vec![], params: vec![], gesetzt: vec![], gelesen: vec![], zeile: 0, quelle: q, gezaehlt: 0, stumm: vec![], stumme_listen: vec![], offen: vec![],
+        procs: vec![], params: vec![], funktion: None, funktionen: vec![], gesetzt: vec![], gelesen: vec![], zeile: 0, quelle: q, gezaehlt: 0, stumm: vec![], stumme_listen: vec![], offen: vec![],
         befehle: q.get("befehle").objekt().iter().map(|(k, v)| (klein(k).split_whitespace().collect::<Vec<_>>().join(" "), v.str().into())).collect(),
     };
     b.p.jwinf = q.get("jwinf").bool(false);

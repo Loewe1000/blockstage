@@ -96,7 +96,16 @@ fn spalten(t: &str) -> Vec<u8> {
 
 const FUGE: usize = usize::MAX;
 
-struct Rahmen { zurueck: usize, werte: Vec<Wert>, proz: usize }
+struct Rahmen {
+    zurueck: usize, werte: Vec<Wert>, proz: usize,
+    /// Wohin das Ergebnis kommt.
+    platz: Option<usize>,
+    /// Listen gehen als sie selbst hinein: Was mit ihnen geschah, kommt zurueck.
+    listen: Vec<(usize, usize)>,
+    /// Was der Funktion gehoerte, als sie sich selbst aufrief.
+    alt: Vec<(usize, Wert)>,
+    alte_listen: Vec<(usize, Vec<Wert>)>,
+}
 
 struct Faden {
     nr: u32,
@@ -1413,10 +1422,7 @@ impl Maschine {
                 if *warten && !nrn.is_empty() { self.faeden[r].warten = Warten::Skripte(nrn); return true; }
             }
             Tu::StoppAlles => self.feierabend(),
-            Tu::StoppDieses => match self.faeden[r].rahmen.pop() {
-                Some(x) => { self.faeden[r].pc = x.zurueck; self.kuerze(r); }
-                None => self.faeden[r].fertig = true,
-            },
+            Tu::StoppDieses => self.kehre_zurueck(r, None),
             Tu::StoppAndere => for (k, f) in self.faeden.iter_mut().enumerate() {
                 if k != r && f.figur == i { f.fertig = true; }
             },
@@ -1426,12 +1432,31 @@ impl Maschine {
                 if f.rahmen.len() >= TIEFE { f.fertig = true; self.meldung = Some("tiefe"); return true; }
                 // Ruft sich ein Block selbst auf, gibt er wie eine Schleife ab.
                 let wieder = f.rahmen.iter().any(|x| x.proz == *p);
-                f.rahmen.push(Rahmen { zurueck: pc + 1, werte, proz: *p });
+                f.rahmen.push(Rahmen { zurueck: pc + 1, werte, proz: *p, platz: None, listen: vec![], alt: vec![], alte_listen: vec![] });
                 f.zaehler.push(f64::NAN); // Trennt die Zaehler des Blocks ab.
                 f.schleifen.push((FUGE, 0, 0, 0));
                 f.pc = self.p.prozeduren[*p];
                 return wieder;
             }
+            Tu::Funktion { proz, werte, listen, platz } => {
+                let neu: Vec<_> = werte.iter().map(|(v, a)| (*v, self.rechne(a, i, r))).collect();
+                let neue_listen: Vec<_> = listen.iter().map(|(l, von)| (*l, self.listen[*von].clone())).collect();
+                if self.faeden[r].rahmen.len() >= TIEFE { self.faeden[r].fertig = true; self.meldung = Some("tiefe"); return true; }
+                let (mut alt, mut alte_listen) = (vec![], vec![]);
+                if self.faeden[r].rahmen.iter().any(|x| x.proz == *proz) {
+                    let (v, l) = &self.p.lokal[*proz];
+                    alt = v.iter().map(|v| (*v, self.werte[*v].clone())).collect();
+                    alte_listen = l.iter().map(|l| (*l, self.listen[*l].clone())).collect();
+                }
+                for (v, w) in neu { self.werte[v] = w; }
+                for (l, w) in neue_listen { self.listen[l] = w; }
+                let f = &mut self.faeden[r];
+                f.rahmen.push(Rahmen { zurueck: pc + 1, werte: vec![], proz: *proz, platz: *platz, listen: listen.clone(), alt, alte_listen });
+                f.zaehler.push(f64::NAN);
+                f.schleifen.push((FUGE, 0, 0, 0));
+                f.pc = self.p.prozeduren[*proz];
+            }
+            Tu::Gib(a) => { let w = self.rechne(a, i, r); self.kehre_zurueck(r, Some(w)); }
             Tu::Wiederhole(a) => { let n = (z!(a) + 0.5).floor(); self.faeden[r].zaehler.push(n.max(0.0)); }
             Tu::Zaehle(ende) => {
                 let f = &mut self.faeden[r];
@@ -1449,12 +1474,20 @@ impl Maschine {
             Tu::Falls(a, sonst) => if !self.rechne(a, i, r).wahr() { self.faeden[r].pc = *sonst; }
             Tu::Zurueck(kopf) => { self.faeden[r].pc = *kopf; return true; }
             Tu::Sprung(zi) => self.faeden[r].pc = *zi,
-            Tu::Ende => match self.faeden[r].rahmen.pop() {
-                Some(x) => { self.faeden[r].pc = x.zurueck; self.kuerze(r); }
-                None => self.faeden[r].fertig = true,
-            },
+            Tu::Ende => self.kehre_zurueck(r, None),
         }
         false
+    }
+    /// Aus einem eigenen Block zurueck zum Aufruf. Ohne Aufruf ist das Skript aus.
+    fn kehre_zurueck(&mut self, r: usize, ergebnis: Option<Wert>) {
+        let Some(x) = self.faeden[r].rahmen.pop() else { self.faeden[r].fertig = true; return };
+        self.faeden[r].pc = x.zurueck;
+        self.kuerze(r);
+        let hinaus: Vec<_> = x.listen.iter().map(|(l, von)| (*von, self.listen[*l].clone())).collect();
+        for (v, w) in x.alt { self.werte[v] = w; }
+        for (l, w) in x.alte_listen { self.listen[l] = w; }
+        for (l, w) in hinaus { self.listen[l] = w; self.merke_liste(l, 0); }
+        if let (Some(v), Some(w)) = (x.platz, ergebnis) { self.werte[v] = w; }
     }
     /// Die Zaehler eines verlassenen Blocks wegwerfen.
     fn kuerze(&mut self, r: usize) {

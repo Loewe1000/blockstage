@@ -56,7 +56,7 @@ Eingaben noch Knöpfe. `embed` mit einem eigenen Rahmen kann beides.
    Aufgabenblöcke wie »hebe Murmel auf« farbig statt grau setzen.
 7. Open Roberta: Nummern für die Blöcke im Baum wie bei den anderen Sprachen; dieselbe Alternativbeschreibung im Bild.
 8. MakeCode: »spiele Ton … für … Schlag« und »runde« erkennen; Ereignisblöcke mit Abstand setzen.
-9. Open Roberta: Funktionen, Motoren und Pins im Katalog.
+9. Open Roberta: Motoren und Pins im Katalog. Funktionen sind in 50.
 
 Unterwegs, als offene Pull-Requests bei Loewe1000/blockst: 47 (Projekte aus Scratch in der richtigen Sprache), 48 (»sonst
 wenn« als Feld `else-ifs`), 49 (Wörter, die zwei Blöcke meinen), 50 (Projektdateien aus MakeCode und Open Roberta,

@@ -26,6 +26,15 @@ fn felder(b: &J) -> Vec<&str> {
 fn ruempfe(b: &J) -> Vec<&[J]> {
     b.get("rows").liste().iter().filter(|z| z.get("kind").str() == "statement").map(|z| z.get("body").liste()).collect()
 }
+/// Wie eine Funktion heisst: an der Definition ein Feld, am Aufruf ein Wort.
+fn np_name(b: &J) -> &str {
+    b.get("rows").liste().first().map(|z| z.get("fields").liste()).unwrap_or(&[]).iter()
+        .find(|f| matches!(f.get("kind").str(), "text" | "input")).map_or("", |f| f.get("value").str().trim())
+}
+fn ist_funktion(b: &J) -> bool { matches!(b.get("id").str(), "robProcedures_defnoreturn" | "robProcedures_defreturn") }
+/// Parameter: Variable oder Liste, und welche.
+pub(super) struct Funktion { name: String, nr: usize, params: Vec<(usize, bool)>, gibt: bool }
+
 fn np_text(b: &J) -> String {
     let mut w = vec![];
     for z in b.get("rows").liste() {
@@ -70,9 +79,54 @@ impl Bauer<'_> {
         }
     }
     fn np_lies(&mut self, n: &str) -> Aus {
-        let v = self.var(n);
+        let v = self.np_var(n);
         self.gelesen.push((v, self.figur, self.zeile));
         Aus::Var(v)
+    }
+    /// In einer Funktion gehoert der Name eines Parameters ihr.
+    fn np_ort(&self, n: &str) -> String {
+        match &self.funktion { Some((f, ..)) if self.params.iter().any(|p| p == n) => format!("\0{f}.{n}"), _ => n.into() }
+    }
+    fn np_var(&mut self, n: &str) -> usize { let n = self.np_ort(n); self.var(&n) }
+    fn np_l(&self, n: &str) -> Option<usize> { self.liste(&self.np_ort(n)) }
+    /// Eine Variable, die niemand sieht. In einer Funktion gehoert sie ihr.
+    fn np_versteckt(&mut self) -> usize {
+        let v = self.var(&format!("\0{}", self.p.variablen.len()));
+        self.stumm.push(v);
+        self.gesetzt[v] = true;
+        self.np_gehoert(v);
+        v
+    }
+    fn np_gehoert(&mut self, v: usize) {
+        if let Some((_, nr, _)) = self.funktion { self.p.lokal[nr].0.push(v); }
+    }
+    /// Der Aufruf einer Funktion. Er steht vor dem Block, der das Ergebnis braucht.
+    fn np_ruf(&mut self, b: &J, mit_wert: bool) -> Aus {
+        let n = np_name(b).to_string();
+        let Some(f) = self.funktionen.iter().position(|f| f.name == n) else { self.klage("funktion", n); return fest_text("") };
+        if mit_wert && !self.funktionen[f].gibt { self.klage("ohnewert", n); return fest_text(""); }
+        let (nr, params) = (self.funktionen[f].nr, self.funktionen[f].params.clone());
+        let (mut werte, mut listen) = (vec![], vec![]);
+        for (x, (p, ist_liste)) in steckt(b).iter().zip(params) {
+            if ist_liste { if let Some(von) = self.np_liste(b, Some(x)) { listen.push((p, von)); } } else { let a = self.np_eingabe(Some(x)); werte.push((p, a)); }
+        }
+        let platz = mit_wert.then(|| self.np_versteckt());
+        self.op(Tu::Funktion { proz: nr, werte, listen, platz });
+        platz.map_or_else(|| fest_text(""), Aus::Var)
+    }
+    /// Ein Ausdruck, der nur zaehlt, wenn `davor` so ausgeht. Ruft er eine
+    /// Funktion, darf sie sonst nicht laufen.
+    fn np_nur(&mut self, davor: Aus, wenn: bool, b: Option<&&J>) -> (Aus, Aus) {
+        let hier = self.hier();
+        self.still(Tu::Ende);
+        self.still(Tu::Ende);
+        let dann = self.np_eingabe(b);
+        if self.hier() == hier + 2 { self.p.ops.truncate(hier); return (davor, dann); }
+        let v = self.np_versteckt();
+        self.p.ops[hier].tu = Tu::Var(v, davor, false);
+        let c = if wenn { Aus::Var(v) } else { Aus::Nicht(Box::new(Aus::Var(v))) };
+        self.p.ops[hier + 1].tu = Tu::Falls(c, self.hier());
+        (Aus::Var(v), dann)
     }
     fn np_fuehler(&mut self, i: usize) -> Aus {
         Self::merke(&mut self.p.fuehler, FUEHLER[i]);
@@ -89,7 +143,7 @@ impl Bauer<'_> {
             "text" => fest_text(w.first().unwrap_or(&"")),
             "logic_boolean" => Aus::Fest(Wert::Wahr(matches!(w0, "wahr" | "true"))),
             "mbedColour_picker" => fest_text(w0),
-            "variables_get" => match self.liste(w0) { Some(l) => Aus::Ganz(l), None => self.np_lies(w0) },
+            "variables_get" => match self.np_l(w0) { Some(l) => Aus::Ganz(l), None => self.np_lies(w0) },
             "robLists_length" => match self.np_liste(b, e.first()) { Some(l) => Aus::Lang(l), None => fest_text("") },
             "robLists_isEmpty" => match self.np_liste(b, e.first()) {
                 Some(l) => Aus::Vgl(Vergleich::Gleich, Box::new(Aus::Lang(l)), zahl(0.0)),
@@ -182,7 +236,27 @@ impl Bauer<'_> {
                 "≥" => nicht!(Vergleich::Kleiner),
                 _ => { self.klage("auswahl", w0.into()); fest_text("") }
             },
-            "logic_operation" => if matches!(w0, "oder" | "or") { Aus::Oder(a!(0), a!(1)) } else { Aus::Und(a!(0), a!(1)) },
+            "logic_operation" => {
+                let oder = matches!(w0, "oder" | "or");
+                let x = *a!(0);
+                let (x, y) = self.np_nur(x, !oder, e.get(1));
+                if oder { Aus::Oder(Box::new(x), Box::new(y)) } else { Aus::Und(Box::new(x), Box::new(y)) }
+            }
+            "robProcedures_callreturn" => self.np_ruf(b, true),
+            // Nur der eine Zweig zaehlt; er wird vor dem Block ausgerechnet.
+            "logic_ternary" => {
+                let v = self.np_versteckt();
+                let c = *a!(0);
+                let kopf = self.still(Tu::Falls(c.clone(), 0));
+                let x = *a!(1);
+                self.still(Tu::Var(v, x, false));
+                let raus = self.still(Tu::Sprung(0));
+                self.p.ops[kopf].tu = Tu::Falls(c, self.hier());
+                let y = *a!(2);
+                self.still(Tu::Var(v, y, false));
+                self.p.ops[raus].tu = Tu::Sprung(self.hier());
+                Aus::Var(v)
+            }
             "logic_negate" => Aus::Nicht(a!(0)),
             "mbedImage_get_image" => match makecode::symbol(w0) {
                 Some(m) => bildtext(m),
@@ -234,7 +308,7 @@ impl Bauer<'_> {
 
     /// Die Liste in einem Steckplatz: Dort muss eine Variable stecken.
     fn np_liste(&mut self, b: &J, e: Option<&&J>) -> Option<usize> {
-        let l = e.filter(|x| x.get("id").str() == "variables_get").and_then(|x| self.liste(felder(x).first().unwrap_or(&"").trim()));
+        let l = e.filter(|x| x.get("id").str() == "variables_get").and_then(|x| self.np_l(felder(x).first().unwrap_or(&"").trim()));
         if l.is_none() {
             if e.is_none_or(|x| x.ist_null()) { self.klage("leer", String::new()); } else { self.klage("listenplatz", np_text(b)); }
         }
@@ -278,7 +352,7 @@ impl Bauer<'_> {
                 _ => false,
             };
             let n = w.first().copied().unwrap_or("").trim();
-            if neu && self.liste(n).is_none() {
+            if neu && self.np_l(n).is_none() {
                 if ["Bild", "Farbe", "Image", "Colour"].iter().any(|t| art.ends_with(t)) { self.stumme_listen.push(self.p.listen.len()); }
                 self.p.listen.push((n.into(), vec![], false));
             }
@@ -318,9 +392,20 @@ impl Bauer<'_> {
                 self.np_folge(rumpf);
                 return;
             }
+            // Definiert ist sie schon, siehe `np_funktion`.
+            "robProcedures_defnoreturn" | "robProcedures_defreturn" => { self.klage("fehlt", np_name(b).into()); return; }
+            "robProcedures_callnoreturn" => { self.np_ruf(b, false); return; }
+            "robProcedures_ifreturn" => {
+                let Some((_, _, gibt)) = self.funktion else { self.klage("funktionslos", np_text(b)); return };
+                let c = a!(0);
+                let kopf = self.op(Tu::Falls(c.clone(), 0));
+                if gibt { let w = a!(1); self.still(Tu::Gib(w)); } else { self.still(Tu::StoppDieses); }
+                self.p.ops[kopf].tu = Tu::Falls(c, self.hier());
+                return;
+            }
             "robGlobalVariables_declare" | "variables_set" => {
-                if let Some(l) = self.liste(w0) { self.np_belege(l, b, e.first()); return; }
-                let v = self.var(w0);
+                if let Some(l) = self.np_l(w0) { self.np_belege(l, b, e.first()); return; }
+                let v = self.np_var(w0);
                 self.gesetzt[v] = true;
                 // Bilder und Farben sind als Text nichts, was man lesen wollte.
                 if id != "variables_set" && w.get(1).is_some_and(|t| matches!(t.trim(), "Bild" | "Farbe" | "Image" | "Colour")) { self.stumm.push(v); }
@@ -330,7 +415,7 @@ impl Bauer<'_> {
                 let ziel = e.first().filter(|x| x.get("id").str() == "variables_get").map(|x| felder(x)[0].trim().to_string());
                 let Some(n) = ziel else { self.klage("auswahl-block", np_text(b)); return };
                 self.np_lies(&n);
-                let v = self.var(&n);
+                let v = self.np_var(&n);
                 Tu::Var(v, a!(1), true)
             }
             "mbedActions_display_text" => if matches!(w0, "Zeichen" | "character") { Tu::Zeichen(a!(0)) } else { Tu::Lauftext(a!(0)) },
@@ -339,9 +424,7 @@ impl Bauer<'_> {
                     let l = e.first().filter(|x| x.get("id").str() == "robLists_create_with");
                     let Some(l) = l else {
                         let Some(l) = self.np_liste(b, e.first()) else { return };
-                        let k = self.var(&format!("\u{0}{}", self.zeile));
-                        self.stumm.push(k);
-                        self.gesetzt[k] = true;
+                        let k = self.np_versteckt();
                         self.op(Tu::Var(k, *zahl(1.0), false));
                         let g = Aus::Lang(l);
                         let kopf = self.still(Tu::Zaehlt { v: k, bis: g.clone(), um: *zahl(1.0), davor: false, ende: 0 });
@@ -377,7 +460,18 @@ impl Bauer<'_> {
             "mbedSensors_timer_reset" => Tu::UhrNull,
             "text_comment" => { let h = self.hier(); Tu::Sprung(h + 1) }
             "robControls_wait_time" => Tu::Warte(Aus::Bin(Rechne::Durch, Box::new(a!(0)), zahl(1000.0))),
-            "robControls_wait_for" => Tu::WarteBis(a!(0)),
+            "robControls_wait_for" => {
+                let kopf = self.hier();
+                let c = a!(0);
+                if self.hier() > kopf {
+                    // Die Funktion laeuft bei jedem Nachsehen neu.
+                    let k = self.op(Tu::Falls(Aus::Nicht(Box::new(c.clone())), 0));
+                    self.still(Tu::Zurueck(kopf));
+                    self.p.ops[k].tu = Tu::Falls(Aus::Nicht(Box::new(c)), self.hier());
+                    return;
+                }
+                Tu::WarteBis(c)
+            }
             "robControls_loopForever" => {
                 let kopf = self.op(Tu::Immer);
                 let raus = self.np_rumpf(rumpf, false);
@@ -396,18 +490,20 @@ impl Bauer<'_> {
                 return;
             }
             "controls_whileUntil" => {
+                let anfang = self.hier();
                 let c = a!(0);
                 let c = if matches!(w0, "bis" | "until") { c } else { Aus::Nicht(Box::new(c)) };
                 let kopf = self.op(Tu::Bis(c.clone(), 0));
                 let raus = self.np_rumpf(rumpf, false);
-                self.still(Tu::Zurueck(kopf));
+                self.still(Tu::Zurueck(anfang));
                 let ende = self.np_raus(raus, false);
                 self.p.ops[kopf].tu = Tu::Bis(c, ende);
                 return;
             }
             "robControls_for" => {
-                let v = self.var(w0);
+                let v = self.np_var(w0);
                 self.gesetzt[v] = true;
+                self.np_gehoert(v);
                 let (von, bis, um) = (a!(0), a!(1), a!(2));
                 self.still(Tu::Var(v, von, false));
                 let kopf = self.op(Tu::Zaehlt { v, bis: bis.clone(), um: um.clone(), davor: true, ende: 0 });
@@ -419,6 +515,7 @@ impl Bauer<'_> {
                 return;
             }
             "robControls_if" | "robControls_ifElse" => {
+                let ich = self.zeile;
                 let c = a!(0);
                 let kopf = self.op(Tu::Falls(c.clone(), 0));
                 self.np_folge(rumpf);
@@ -430,6 +527,7 @@ impl Bauer<'_> {
                     spruenge.push(self.still(Tu::Sprung(0)));
                     ziel = self.hier();
                     if e.len() > i {
+                        self.zeile = ich;
                         let c = a!(i);
                         let k = self.still(Tu::Falls(c.clone(), 0));
                         let davor = std::mem::replace(&mut offen, (k, c));
@@ -444,12 +542,11 @@ impl Bauer<'_> {
                 return;
             }
             "robControls_forEach" => {
-                let v = self.var(w.get(1).copied().unwrap_or("").trim());
+                let v = self.np_var(w.get(1).copied().unwrap_or("").trim());
                 self.gesetzt[v] = true;
+                self.np_gehoert(v);
                 let Some(l) = self.np_liste(b, e.first()) else { return };
-                let k = self.var(&format!("\u{0}{}", self.zeile));
-                self.stumm.push(k);
-                self.gesetzt[k] = true;
+                let k = self.np_versteckt();
                 self.still(Tu::Var(k, *zahl(1.0), false));
                 let g = Aus::Lang(l);
                 let kopf = self.op(Tu::Zaehlt { v: k, bis: g.clone(), um: *zahl(1.0), davor: false, ende: 0 });
@@ -474,7 +571,7 @@ impl Bauer<'_> {
                 let ziel = e.first().filter(|x| x.get("id").str() == "variables_get").map(|x| felder(x)[0].trim().to_string());
                 let Some(n) = ziel else { self.klage("auswahl-block", np_text(b)); return };
                 self.np_lies(&n);
-                let v = self.var(&n);
+                let v = self.np_var(&n);
                 Tu::Var(v, Aus::Bin(Rechne::Verbinde, Box::new(Aus::Var(v)), Box::new(a!(1))), false)
             }
             "mbedActions_play_tone" => {
@@ -501,14 +598,72 @@ impl Bauer<'_> {
         self.op(tu);
     }
 
+    /// Die Funktionen heissen etwas, bevor sie jemand aufruft.
+    fn np_finde_funktionen(&mut self, skripte: &[J]) {
+        for b in skripte.iter().flat_map(|s| s.liste()).filter(|b| ist_funktion(b)) {
+            let name = np_name(b).to_string();
+            let nr = self.p.prozeduren.len();
+            self.p.prozeduren.push(0);
+            self.p.lokal.push((vec![], vec![]));
+            let mut params = vec![];
+            for p in ruempfe(b).iter().flat_map(|r| r.iter()).filter(|p| p.get("id").str() == "robLocalVariables_declare") {
+                let w = felder(p);
+                let (n, art) = (format!("\0{name}.{}", w[0].trim()), w.get(1).copied().unwrap_or("").trim());
+                if art.starts_with("Liste ") || art.starts_with("List ") {
+                    let l = self.p.listen.len();
+                    self.p.listen.push((n, vec![], false));
+                    self.stumme_listen.push(l);
+                    self.p.lokal[nr].1.push(l);
+                    params.push((l, true));
+                } else {
+                    let v = self.var(&n);
+                    self.gesetzt[v] = true;
+                    self.stumm.push(v);
+                    self.p.lokal[nr].0.push(v);
+                    params.push((v, false));
+                }
+            }
+            self.funktionen.push(Funktion { name, nr, params, gibt: b.get("id").str() == "robProcedures_defreturn" });
+        }
+    }
+    fn np_betritt(&mut self, b: &J) {
+        let n = np_name(b);
+        self.params = ruempfe(b).iter().flat_map(|r| r.iter()).filter(|p| p.get("id").str() == "robLocalVariables_declare").map(|p| felder(p)[0].trim().to_string()).collect();
+        self.funktion = self.funktionen.iter().find(|f| f.name == n).map(|f| (f.name.clone(), f.nr, f.gibt));
+    }
+    fn np_verlasse(&mut self) { self.params.clear(); self.funktion = None; }
+
+    fn np_funktion(&mut self, b: &J) {
+        self.np_betritt(b);
+        let Some((_, nr, gibt)) = self.funktion else { return };
+        self.p.prozeduren[nr] = self.hier();
+        self.gezaehlt += 1;
+        let zeile = self.gezaehlt;
+        for r in ruempfe(b) {
+            if r.first().is_some_and(|p| p.get("id").str() == "robLocalVariables_declare") { self.gezaehlt += r.len() as u32; } else { self.np_folge(r); }
+        }
+        // Die Zeile "gib zurueck" ist im Bild ein Teil der Definition.
+        self.zeile = zeile;
+        if gibt { let e = steckt(b); let w = self.np_eingabe(e.last()); self.op(Tu::Gib(w)); } else { self.still(Tu::Ende); }
+        self.np_verlasse();
+    }
+
     /// Jedes Skript ist hier eine eigene Liste. Es laeuft, was unter "Start"
-    /// haengt; ohne Start ist das erste Stueck das Programm.
+    /// haengt; ohne Start ist das erste Stueck das Programm, das keine
+    /// Funktion ist.
     pub(super) fn np_programm(&mut self, skripte: &[J]) {
         let ist_start = |s: &J| s.liste().first().is_some_and(|b| b.get("id").str() == "robControls_start");
         let hat = skripte.iter().any(ist_start);
         let mut da = false;
-        for s in skripte { self.np_finde_listen(s.liste()); }
+        self.np_finde_funktionen(skripte);
         for s in skripte {
+            let f = s.liste().first().filter(|b| ist_funktion(b));
+            if let Some(b) = f { self.np_betritt(b); }
+            self.np_finde_listen(s.liste());
+            self.np_verlasse();
+        }
+        for s in skripte {
+            if let Some(b) = s.liste().first().filter(|b| ist_funktion(b)) { self.np_funktion(b); continue; }
             let start = self.hier();
             let laeuft = !da && (!hat || ist_start(s));
             if hat && da && ist_start(s) { self.zeile = self.gezaehlt + 1; self.klage("doppelt", "Start".into()); }

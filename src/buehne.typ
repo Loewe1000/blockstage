@@ -210,7 +210,7 @@
 /// statt das Falsche.
 #let zaehle(baum) = baum.map(b => 1 + zaehle(b.at("body", default: ())) + b.at("else-ifs", default: ()).map(z => zaehle(z.at("body", default: ()))).sum(default: 0) + zaehle(b.at("else-body", default: ()))).sum(default: 0)
 
-#let zaehle-nepo(skripte) = skripte.map(s => s.map(b => 1 + zaehle-nepo(b.rows.filter(z => z.kind == "statement").map(z => z.body))).sum(default: 0)).sum(default: 0)
+#let zaehle-nepo(skripte) = skripte.map(s => s.map(b => 1 + zaehle-nepo(b.rows.filter(z => z.kind == "statement").map(z => z.at("body", default: ())))).sum(default: 0)).sum(default: 0)
 
 /// Worin sich die Blocksprachen fuer den Aufbau unterscheiden: wie Blockst sie
 /// setzt und benennt, wie man ihre Umrisse findet, und die Farben von

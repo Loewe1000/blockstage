@@ -234,6 +234,9 @@
       geste: t => "Die Lage »" + t + "« gibt es hier nicht. Es gehen aufrecht, kopfüber, auf der Vorderseite, auf der Rückseite, geschüttelt und frei fallend.",
       klang: t => "Den Ton »" + t + "« gibt es nicht. Es gehen C4 bis H4.",
       doppelt: t => "»" + t + "« gibt es zweimal, ein Programm hat nur einen Anfang.",
+      funktion: t => "»" + t + "« wird aufgerufen, aber »Funktion " + t + "« gibt es nicht.",
+      ohnewert: t => "»" + t + "« soll hier etwas liefern, die Funktion endet aber ohne »gib zurück«.",
+      funktionslos: t => "»" + t + "« gehört in eine Funktion.",
     ),
     en: (
       fehlt: t => "\"" + t + "\" is an Open Roberta block, but this Calliope cannot run it (not yet: radio, Grove sensors).",
@@ -242,6 +245,9 @@
       variable: t => "\"" + t + "\" is read but never created. Either a block is misspelled, or the start block misses its declaration.",
       klang: t => "There is no tone \"" + t + "\". Known are C4 to H4.",
       doppelt: t => "There is more than one start block.",
+      funktion: t => "\"" + t + "\" is called, but there is no \"function " + t + "\".",
+      ohnewert: t => "\"" + t + "\" should give a value here, but the function ends without \"return\".",
+      funktionslos: t => "\"" + t + "\" belongs into a function.",
     ),
   ),
   robot: (de: (
