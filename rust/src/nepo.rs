@@ -52,6 +52,16 @@ fn lage(s: &str) -> Option<&'static str> {
 /// Ein Bild ist als Wert ein Text aus 25 Zeichen, zeilenweise.
 fn bildtext(m: u32) -> Aus { fest_text(&(0..25).map(|x| if m >> (24 - x) & 1 == 1 { '#' } else { '.' }).collect::<String>()) }
 
+/// "C4" oder "A#4" als ganze Hertz; das deutsche H ist das englische B.
+fn note(n: &str) -> Option<f64> {
+    let halb = match n.trim_end_matches(|c: char| c.is_ascii_digit()) {
+        "C" => 0, "C#" => 1, "D" => 2, "D#" => 3, "E" => 4, "F" => 5, "F#" => 6, "G" => 7, "G#" => 8, "A" => 9, "A#" => 10, "H" | "B" => 11,
+        _ => return None,
+    };
+    let oktave: i32 = n.trim_start_matches(|c: char| !c.is_ascii_digit()).parse().ok()?;
+    Some((440.0 * 2f64.powf((halb - 9) as f64 / 12.0 + (oktave - 4) as f64)).round())
+}
+
 impl Bauer<'_> {
     fn np_eingabe(&mut self, b: Option<&&J>) -> Aus {
         match b {
@@ -106,6 +116,61 @@ impl Bauer<'_> {
                     _ => { self.klage("auswahl", w0.into()); Rechne::Plus }
                 };
                 Aus::Bin(o, x, y)
+            }
+            "math_modulo" => Aus::Bin(Rechne::Rest, a!(0), a!(1)),
+            "math_single" => {
+                let x = a!(0);
+                match klein(w0).as_str() {
+                    "quadratwurzel" | "square root" => Aus::Fkt(Fkt::Wurzel, x),
+                    "quadrat" | "square" => Aus::Bin(Rechne::Hoch, x, zahl(2.0)),
+                    "absolutwert" | "absolute" => Aus::Fkt(Fkt::Betrag, x),
+                    "-" | "−" => Aus::Bin(Rechne::Minus, zahl(0.0), x),
+                    "ln" => Aus::Fkt(Fkt::Ln, x),
+                    "log10" => Aus::Fkt(Fkt::Log, x),
+                    "e^" => Aus::Fkt(Fkt::ExpE, x),
+                    "10^" => Aus::Fkt(Fkt::Exp10, x),
+                    _ => { self.klage("auswahl", w0.into()); fest_text("") }
+                }
+            }
+            "math_trig" => {
+                let x = a!(0);
+                Aus::Fkt(match klein(w0).as_str() {
+                    "sin" => Fkt::Sin, "cos" => Fkt::Cos, "tan" => Fkt::Tan, "asin" => Fkt::Asin, "acos" => Fkt::Acos, "atan" => Fkt::Atan,
+                    _ => { self.klage("auswahl", w0.into()); Fkt::Sin }
+                }, x)
+            }
+            "math_round" => {
+                let k = klein(w0);
+                let f = if k.contains("aufrunden") || k.contains("auf") && !k.contains("ab") || k.contains("up") { Fkt::Auf }
+                    else if k.contains("abrunden") || k.contains("ab") || k.contains("down") { Fkt::Ab } else { Fkt::Runde };
+                Aus::Fkt(f, a!(0))
+            }
+            "math_constrain" => Aus::Bin(Rechne::Min, Box::new(Aus::Bin(Rechne::Max, a!(0), a!(1))), a!(2)),
+            "math_random_float" => Aus::Bin(Rechne::Durch, Box::new(Aus::Bin(Rechne::Zufall, zahl(0.0), zahl(999999.0))), zahl(1e6)),
+            "math_constant" => match w0 {
+                "π" => *zahl(std::f64::consts::PI),
+                "φ" => *zahl((1.0 + 5f64.sqrt()) / 2.0),
+                "sqrt(2)" => *zahl(2f64.sqrt()),
+                "sqrt(½)" => *zahl(0.5f64.sqrt()),
+                _ => { self.klage("auswahl", w0.into()); fest_text("") }
+            },
+            "math_number_property" => {
+                let k = klein(w0);
+                let rest = |x, n| Aus::Vgl(Vergleich::Gleich, Box::new(Aus::Bin(Rechne::Mod, x, n)), zahl(0.0));
+                match () {
+                    _ if k.contains("ungerade") || k.contains("odd") => Aus::Nicht(Box::new(rest(a!(0), zahl(2.0)))),
+                    _ if k.contains("gerade") || k.contains("even") => rest(a!(0), zahl(2.0)),
+                    _ if k.contains("ganz") || k.contains("whole") => rest(a!(0), zahl(1.0)),
+                    _ if k.contains("positiv") => Aus::Vgl(Vergleich::Groesser, a!(0), zahl(0.0)),
+                    _ if k.contains("negativ") => Aus::Vgl(Vergleich::Kleiner, a!(0), zahl(0.0)),
+                    _ if k.contains("teilbar") || k.contains("divisible") => rest(a!(0), a!(1)),
+                    _ => { self.klage("auswahl", w0.into()); fest_text("") }
+                }
+            }
+            "robText_join" => {
+                let mut t = Aus::Bin(Rechne::Verbinde, a!(0), Box::new(fest_text("")));
+                for x in e.iter().skip(1).filter(|x| !x.ist_null()) { t = Aus::Bin(Rechne::Verbinde, Box::new(t), Box::new(self.np_ausdruck(x))); }
+                t
             }
             "math_random_int" => Aus::Bin(Rechne::Zufall, a!(0), a!(1)),
             "logic_compare" => match w0 {
@@ -221,6 +286,21 @@ impl Bauer<'_> {
         }
     }
 
+    /// Der Rumpf einer Schleife. Gibt zurueck, wo sie abgebrochen wird.
+    fn np_rumpf(&mut self, l: &[J], zaehlt: bool) -> Vec<usize> {
+        self.offen.push((zaehlt, vec![], vec![]));
+        self.np_folge(l);
+        let (_, raus, fort) = self.offen.pop().unwrap();
+        let hier = self.hier();
+        for i in fort { self.p.ops[i].tu = Tu::Sprung(hier); }
+        raus
+    }
+    fn np_raus(&mut self, raus: Vec<usize>, zaehlt: bool) -> usize {
+        let ende = self.hier();
+        for i in raus { self.p.ops[i].tu = Tu::Raus(zaehlt, ende); }
+        ende
+    }
+
     fn np_folge(&mut self, l: &[J]) { for b in l { self.np_anweisung(b); } }
 
     fn np_anweisung(&mut self, b: &J) {
@@ -285,12 +365,13 @@ impl Bauer<'_> {
                 // Eine Viertelnote dauert dort eine halbe Sekunde.
                 let k = klein(w0);
                 let tempo = if k.starts_with("ganz") || k.starts_with("whole") { 30.0 } else if k.starts_with("halb") || k.starts_with("half") { 60.0 }
-                    else if k.starts_with("viertel") || k.starts_with("quarter") { 120.0 } else { 240.0 };
+                    else if k.starts_with("viertel") || k.starts_with("quarter") { 120.0 }
+                    else if k.starts_with("sech") || k.starts_with("sixt") { 480.0 } else { 240.0 };
                 let n = w.get(1).copied().unwrap_or("").trim();
-                let hz = match n { "C4" => 262.0, "D4" => 294.0, "E4" => 330.0, "F4" => 349.0, "G4" => 392.0, "A4" => 440.0, "H4" | "B4" => 494.0,
-                    _ => { self.klage("klang", n.into()); 0.0 } };
+                let Some(hz) = note(n) else { self.klage("klang", n.into()); return };
                 Tu::Melodie(vec![hz], *zahl(tempo), Spiele::BisZumEnde)
             }
+            "mbedActions_display_setPixel" => { let x = a!(0); let y = a!(1); Tu::LedSetze(x, y, Schalte::Hell(Aus::Bin(Rechne::Mal, Box::new(a!(2)), zahl(255.0 / 9.0)))) }
             "actions_rgbLed_hidden_on_calliope" => Tu::Leuchte(vec![a!(0)], *zahl(100.0)),
             "actions_rgbLed_hidden_off_calliope" => Tu::Leuchte(vec![fest_text("#000000")], *zahl(100.0)),
             "mbedSensors_timer_reset" => Tu::UhrNull,
@@ -299,17 +380,18 @@ impl Bauer<'_> {
             "robControls_wait_for" => Tu::WarteBis(a!(0)),
             "robControls_loopForever" => {
                 let kopf = self.op(Tu::Immer);
-                self.np_folge(rumpf);
+                let raus = self.np_rumpf(rumpf, false);
                 self.still(Tu::ZurueckBild(kopf));
+                self.np_raus(raus, false);
                 return;
             }
             "controls_repeat_ext" => {
                 let n = a!(0);
                 self.still(Tu::Wiederhole(n));
                 let kopf = self.op(Tu::Zaehle(0));
-                self.np_folge(rumpf);
+                let raus = self.np_rumpf(rumpf, true);
                 self.still(Tu::Zurueck(kopf));
-                let ende = self.hier();
+                let ende = self.np_raus(raus, true);
                 self.p.ops[kopf].tu = Tu::Zaehle(ende);
                 return;
             }
@@ -317,9 +399,9 @@ impl Bauer<'_> {
                 let c = a!(0);
                 let c = if matches!(w0, "bis" | "until") { c } else { Aus::Nicht(Box::new(c)) };
                 let kopf = self.op(Tu::Bis(c.clone(), 0));
-                self.np_folge(rumpf);
+                let raus = self.np_rumpf(rumpf, false);
                 self.still(Tu::Zurueck(kopf));
-                let ende = self.hier();
+                let ende = self.np_raus(raus, false);
                 self.p.ops[kopf].tu = Tu::Bis(c, ende);
                 return;
             }
@@ -329,10 +411,10 @@ impl Bauer<'_> {
                 let (von, bis, um) = (a!(0), a!(1), a!(2));
                 self.still(Tu::Var(v, von, false));
                 let kopf = self.op(Tu::Zaehlt { v, bis: bis.clone(), um: um.clone(), davor: true, ende: 0 });
-                self.np_folge(rumpf);
+                let raus = self.np_rumpf(rumpf, false);
                 self.still(Tu::Weiter(v));
                 self.still(Tu::Zurueck(kopf));
-                let ende = self.hier();
+                let ende = self.np_raus(raus, false);
                 self.p.ops[kopf].tu = Tu::Zaehlt { v, bis, um, davor: true, ende };
                 return;
             }
@@ -361,6 +443,47 @@ impl Bauer<'_> {
                 self.p.ops[offen.0].tu = Tu::Falls(offen.1, ziel);
                 return;
             }
+            "robControls_forEach" => {
+                let v = self.var(w.get(1).copied().unwrap_or("").trim());
+                self.gesetzt[v] = true;
+                let Some(l) = self.np_liste(b, e.first()) else { return };
+                let k = self.var(&format!("\u{0}{}", self.zeile));
+                self.stumm.push(k);
+                self.gesetzt[k] = true;
+                self.still(Tu::Var(k, *zahl(1.0), false));
+                let g = Aus::Lang(l);
+                let kopf = self.op(Tu::Zaehlt { v: k, bis: g.clone(), um: *zahl(1.0), davor: false, ende: 0 });
+                self.still(Tu::Var(v, Aus::Element(l, Box::new(Aus::Var(k))), false));
+                let raus = self.np_rumpf(rumpf, false);
+                self.still(Tu::Weiter(k));
+                self.still(Tu::Zurueck(kopf));
+                let ende = self.np_raus(raus, false);
+                self.p.ops[kopf].tu = Tu::Zaehlt { v: k, bis: g, um: *zahl(1.0), davor: false, ende };
+                return;
+            }
+            "controls_flow_statements" => {
+                let i = self.op(Tu::Ende);
+                let ab = matches!(w0, "Die Schleife abbrechen" | "break out of loop") || klein(w0).contains("abbrechen") || klein(w0).contains("break");
+                match self.offen.last_mut() {
+                    Some(o) => if ab { o.1.push(i) } else { o.2.push(i) },
+                    None => self.klage("schleifelos", np_text(b)),
+                }
+                return;
+            }
+            "robText_append" => {
+                let ziel = e.first().filter(|x| x.get("id").str() == "variables_get").map(|x| felder(x)[0].trim().to_string());
+                let Some(n) = ziel else { self.klage("auswahl-block", np_text(b)); return };
+                self.np_lies(&n);
+                let v = self.var(&n);
+                Tu::Var(v, Aus::Bin(Rechne::Verbinde, Box::new(Aus::Var(v)), Box::new(a!(1))), false)
+            }
+            "mbedActions_play_tone" => {
+                // Eine Note dauert einen Schlag.
+                let Aus::Fest(hz) = a!(0) else { self.klage("fehlt", np_text(b)); return };
+                Tu::Melodie(vec![hz.zahl()], Aus::Bin(Rechne::Durch, zahl(60000.0), Box::new(a!(1))), Spiele::BisZumEnde)
+            }
+            // Auf der Buehne gibt es keinen Computer am Kabel.
+            "robActions_serial_print" => { let h = self.hier(); Tu::Sprung(h + 1) }
             "robLists_setIndex" => {
                 let Some(l) = self.np_liste(b, e.first()) else { return };
                 let n = self.np_stelle(l, w.get(1), e.get(1));

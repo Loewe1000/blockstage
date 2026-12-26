@@ -54,6 +54,17 @@
     gleich("Ansonsten wenn", (11, 6, 3, 1).map(n => var(zweige, variables: (n: n)).a), ("1", "2", "3", "4"))
   }
 
+  // Funktionen, gefüllte Arrays und Projektdateien liest erst ein Blockst nach 0.4.5.
+  import "@preview/blockst:0.4.1" as bl
+  if "makecode-project" in dictionary(bl) {
+    gleich("Funktion mit Wert", var("beim Start\n  Aufruf plus (5)\n  Aufruf plus (2)\nende\nFunktion plus (z)\n  ändere [n v] um (z)\nende"), (n: "7"))
+    gleich("Funktion ruft Funktion", var("beim Start\n  Aufruf a\n  ändere [n v] um (1)\nende\nFunktion b\n  ändere [n v] um (10)\nende\nFunktion a\n  Aufruf b\n  Aufruf b\nende"), (n: "21"))
+    gleich("Array von", lauf("setze [l v] auf (Array von (4) (5) (6))").lists, (l: ("4", "5", "6")))
+    let p = bl.makecode-project(read("makecode.hex", encoding: none))
+    gleich("Projektdatei", (p.name, p.scripts.len() > 1), ("Punkte sammeln", true))
+    let _ = lauf(p.scripts.join("\n\n"), press: ((1, "A"),))
+  }
+
   // ── Rechnen ──
   let op(t) = var("setze [a v] auf " + t).a
   gleich("Rechnen", (op("((2) + (3))"), op("((2) - (3))"), op("((2) × (3))"), op("((1) / (4))"), op("((2) ** (5))"), op("(Rest von (-7) / (3))")), ("5", "-1", "6", "0.25", "32", "-1"))

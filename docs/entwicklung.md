@@ -32,7 +32,7 @@ Stand Dezember 2026:
 
 | Lösung | Lizenz | Warum nicht |
 |---|---|---|
-| scratch-vm, scratch-editor | AGPL-3.0 | verträgt sich nicht mit MIT; Paket mit rund 25 bis 56 MB; erwartet .sb3 |
+| scratch-vm, scratch-editor | AGPL-3.0 | verträgt sich nicht mit MIT; Paket mit rund 25 bis 56 MB; liest nur .sb3 |
 | TurboWarp/scratch-vm | MPL-2.0 | Lizenz ginge; für .sb3-Projekte samt Renderer gebaut, nicht für Text |
 | leopard mit sb-edit | MIT | führt JavaScript-Klassen aus, die erst aus .sb3 übersetzt werden müssen |
 | Scratch als WASM | | in einer kurzen Suche nichts Brauchbares gefunden |
@@ -55,11 +55,15 @@ Eingaben noch Knöpfe. `embed` mit einem eigenen Rahmen kann beides.
 6. Blockly und jwinf: »wiederhole solange <…>« ohne Auswahlfeld erkennen; »sonst falls« wie unter 8; »setze Farbe RGB (…)«;
    Aufgabenblöcke wie »hebe Murmel auf« farbig statt grau setzen.
 7. Open Roberta: Nummern für die Blöcke im Baum wie bei den anderen Sprachen; dieselbe Alternativbeschreibung im Bild.
-8. MakeCode: »ansonsten wenn«. Der Baum braucht dafür am `controls_if` das Feld `else-ifs`, eine Liste von Zweigen mit
-   `parts` (Bedingung) und `body`; nummeriert wird Rumpf, weitere Zweige, `else-body`. blockstage führt das schon aus,
-   `tests/calliope.typ` prüft es, sobald Blockst das Feld liefert. Dann den Fall »ansonsten wenn« in
-   `tests/meldungen.sh` streichen.
-9. MakeCode: Funktionen mit Namen und `Array von (1) (2)`; »spiele Ton … für … Schlag« und »runde« erkennen; Ereignisblöcke mit Abstand setzen.
+8. MakeCode: »spiele Ton … für … Schlag« und »runde« erkennen; Ereignisblöcke mit Abstand setzen.
+9. Open Roberta: Funktionen, Motoren und Pins im Katalog.
+
+Unterwegs, als offene Pull-Requests bei Loewe1000/blockst: 47 (Projekte aus Scratch in der richtigen Sprache), 48 (»sonst
+wenn« als Feld `else-ifs`), 49 (Wörter, die zwei Blöcke meinen), 50 (Projektdateien aus MakeCode und Open Roberta,
+Funktionen, Arrays, weitere Blöcke für NEPO). blockstage kann das alles schon ausführen. Sobald ein Blockst damit
+erschienen ist: die Einfuhr in `src/` und `examples/` anheben, den Fall »ansonsten wenn« in `tests/meldungen.sh` streichen und
+die Hinweise auf 0.4.1 in README und Anleitung löschen. Bis dahin prüft `BLOCKST=/pfad/zu/preview/blockst/0.4.1
+bash scripts/pruefen.sh` gegen eine lokale Fassung; ohne `BLOCKST` überspringen die Prüfungen, was 0.4.1 nicht liest.
 
 **typstage**
 1. Ein Rückweg vom Saal zum Pult für `bridge`-Rahmen.

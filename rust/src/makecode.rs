@@ -297,6 +297,8 @@ impl Bauer<'_> {
                     let leer = e.get(1).is_some_and(|x| matches!(x.get("nested").get("id").str(), "lists_create_empty" | "lists_create_with"));
                     if !leer { self.klage("fehlt", als_text(b)); }
                     self.op(Tu::Leere(l));
+                    let was: Vec<Aus> = e.get(1).map(|x| eingaben(x.get("nested"))).unwrap_or_default().iter().map(|x| self.eingabe(Some(x))).collect();
+                    for a in was { self.still(Tu::Dazu(l, a)); }
                     return;
                 }
                 let v = self.var(&n);
@@ -359,6 +361,13 @@ impl Bauer<'_> {
             "array_pop_statement" => Tu::Streiche(self.block_liste(id, &e), fest_text("last")),
             "array_shift_statement" => Tu::Streiche(self.block_liste(id, &e), *zahl(1.0)),
             "array_reverse" => Tu::Kehre(self.block_liste(id, &e)),
+            "function_call" => {
+                let sig = signatur(b, true).replace(" %", "");
+                match self.procs.iter().find(|p| p.sig == sig).map(|p| p.nr) {
+                    Some(nr) => Tu::Rufe(nr, e.iter().map(|x| self.eingabe(Some(x))).collect()),
+                    None => { self.klage("fehlt", als_text(b)); return; }
+                }
+            }
             "controls_if" => { let c = a!(0); self.falls(b, c); return; }
             "scratchblocks:end" => { self.klage("ende", als_text(b)); return; }
             "unrecognized" => {
@@ -383,7 +392,27 @@ impl Bauer<'_> {
             self.p.skripte.push(Skript { figur: 0, kopf: Kopf::Flagge, start });
             return;
         }
+        self.procs.clear();
+        for b in baum.iter().filter(|b| b.get("id").str() == "function_definition") {
+            self.zeile = b.get("line").zahl(0.0) as u32;
+            let sig = signatur(b, true).replace(" %", "");
+            if self.procs.iter().any(|p| p.sig == sig) { self.klage("doppelt", als_text(b)); }
+            let params = eingaben(b).iter().map(|e| if e.get("nested").ist_null() { e.get("value").str().to_string() } else { worte(e.get("nested")) }).collect();
+            let nr = self.p.prozeduren.len();
+            self.p.prozeduren.push(0);
+            self.procs.push(Proz { sig, params, nr });
+        }
+        let mut proz = 0;
         for b in baum {
+            if b.get("id").str() == "function_definition" {
+                self.p.prozeduren[self.procs[proz].nr] = self.hier();
+                self.params = self.procs[proz].params.clone();
+                proz += 1;
+                self.folge(b.get("body").liste());
+                self.params.clear();
+                self.still(Tu::Ende);
+                continue;
+            }
             self.zeile = b.get("line").zahl(0.0) as u32;
             let start = self.hier();
             let e = eingaben(b);

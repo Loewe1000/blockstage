@@ -54,6 +54,8 @@ if (NAH) {
 }
 var marken = tafel.appendChild(document.createElementNS(NS, "svg"));
 marken.id = "marken";
+// Die Umrandung ist so dick wie es zur Groesse der Bloecke passt.
+marken.style.setProperty("--dick", Math.max(.4, Math.min(1.2, DATEN.masstab)));
 var buehne = neu("div", { id: "buehne" }, document.body);
 buehne.style.cssText = "left:" + DATEN.buehne.x + "px;top:" + DATEN.buehne.y + "px;width:" + DATEN.buehne.b + "px;height:" + DATEN.buehne.h
   + "px;font-size:" + 16 * E + "px";
@@ -794,7 +796,6 @@ function stelleTafel(k, x, y) {
   var b = NAH.b + 10, h = NAH.h + 10;
   lage = { k: k, x: Math.min(0, Math.max(b - b * k, x)), y: Math.min(0, Math.max(h - h * k, y)) };
   tafel.style.transform = k === 1 ? "" : "translate(" + lage.x + "px," + lage.y + "px) scale(" + k + ")";
-  tafel.style.setProperty("--k", k);
   sicht.classList.toggle("heran", k > 1);
 }
 function mitte(k, a) { stelleTafel(k, (NAH.b + 10) / 2 - (a[0] + a[2]) / 2 * k, (NAH.h + 10) / 2 - (a[1] + a[3]) / 2 * k); }

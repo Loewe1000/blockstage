@@ -22,6 +22,8 @@ Alle Beispiele gehören in ein Deck mit diesem Kopf:
 | `calliope-still`, `calliope-result` | dasselbe als Bild und als Daten (LEDs, RGB, Ton, Variablen) |
 | `microbit-stage`, `microbit-still`, `microbit-result` | MakeCode auf dem micro:bit |
 | `roberta-stage`, `roberta-still`, `roberta-result` | Open Roberta (NEPO) auf dem Calliope mini |
+| `sb3-stage`, `sb3-still` | ein ganzes Scratch-Projekt aus der Datei `.sb3` |
+| `sb3-figure(projekt, sprite: "Käfer")` | eine Figur daraus für das eigene Programm |
 | `robot-stage`, `robot-still`, `robot-result` | Roboter im Gitter, Blöcke des Jugendwettbewerbs |
 | `turtle-stage`, `turtle-still`, `turtle-result` | Schildkröte mit Stift, Blöcke des Jugendwettbewerbs |
 | `actor(name, code: .., figure: .., x: .., y: ..)` | weitere Figur mit eigenem Programm |
@@ -35,6 +37,7 @@ Wichtige Angaben für `scratch-stage`:
 | `figure`, `figure-name`, `x`, `y`, `direction`, `size` | Hauptfigur; eingebaut sind `arrow`, `beetle`, `beetle2`, `ball`, `paddle`, `box`, `turtle` |
 | `start` | Folienschritt, auf dem das Programm von selbst losläuft |
 | `steps` | weitere Aufträge, etwa `((2, "step"), (3, "resume"))`; auch `"start"`, `"stop"`, `"pause"` |
+| `zoom` | worauf die Blöcke auf welchem Schritt zeigen, siehe »Lange Programme« |
 | `still` | Bild auf Papier: `auto` (Ende, bei endlosen Programmen nach 4 s), Sekunden oder `(blocks: 12)` |
 | `seed` | fester Startwert für Zufallszahlen |
 | `speed` | `"slow"`, `"medium"` (Block für Block) oder `"full"` (wie Scratch); `auto` nimmt für kurze Programme `"medium"`, für lange, endlose und gesteuerte `"full"` |
@@ -71,6 +74,43 @@ Die vollständige Liste steht über `scratch-stage` in `src/buehne.typ`.
 - Ist jedes Skript zu Ende, ist kein Block mehr umrandet, auch wenn das Programm noch auf Tasten horcht.
 - Beim Verlassen der Folie hält das Programm an.
 
+## Lange Programme
+
+```typ ignore
+#scratch-stage(zoom: ((2, 1), (3, "4-9"), (4, "follow"), (5, auto)), programm)
+```
+
+`zoom` sind Paare aus Folienschritt und Ziel: `2` ist das zweite Skript, `"4-9"` sind die Blöcke 4 bis 9 und `"7"`
+ist einer, von oben nach unten gezählt. `"follow"` fährt mit dem laufenden Block mit, `auto` zeigt alles. Ein Klick
+auf einen Block holt sein Skript heran, der nächste zeigt wieder alles; herangeholt lassen sich die Blöcke mit der Maus
+verschieben. Was am Pult herangeholt wird, folgt im Saal. Auf Papier steht immer das ganze Programm.
+
+## Projektdateien
+
+Das alles braucht ein Blockst nach 0.4.5; mit 0.4.1 meldet sich eine unbekannte Funktion oder ein grauer Block.
+
+```typ ignore
+#sb3-stage(read("spiel.sb3", encoding: none), language: "de", sprite: "Käfer", scripts: (1, 3))
+```
+
+- **Scratch:** Das ganze Projekt läuft, mit Figuren, Kostümen, Bühnenbildern und Startwerten. Links stehen nur die Skripte
+  der Figur `sprite`, mit `scripts` auch davon nur einige. Klänge fallen weg.
+- **MakeCode:** `makecode-project` aus Blockst liest die gespeicherte Datei `.hex` oder `.mkcd` und gibt Text zurück.
+- **Open Roberta:** `nepo-project` liest das exportierte `.xml`.
+
+```typ ignore
+#import "@preview/blockst:…": makecode-project, nepo-project
+#let p = makecode-project(read("projekt.hex", encoding: none))
+#calliope-stage(p.scripts.join("\n\n"), language: "de")   // alle Skripte
+#calliope-stage(p.scripts.at(1), language: "de")          // nur das zweite
+
+#let r = nepo-project(read("programm.xml"))
+#roberta-stage(r.scripts.first())
+```
+
+`p.unknown` nennt die Blöcke, die Blockst nicht kennt, etwa aus Erweiterungen. Sie stehen grau im Bild; laufen soll das
+Programm trotzdem mit `unsupported: "skip"`.
+
 ## Calliope mini
 
 ````typ ignore
@@ -98,8 +138,9 @@ Der Text ist der von Blocksts `makecode`. Start, Tempo, Einzelschritt, `still`, 
 - Geht: LED-Matrix, Laufschrift, Symbole, Pfeile, Säulendiagramm, RGB-LEDs, Töne und Melodien, Pausen, alle
   Schleifen samt »abbrechen« und »fortsetzen«, Bedingungen, Variablen, Arrays, Rechnen, Texte, Schütteln und Neigen, Temperatur, Licht, Lautstärke,
   Beschleunigung.
-- Geht nicht: Funk, Motoren, Servos, Grove-Sensoren, Funktionen. »ansonsten wenn« kann Blockst 0.4.1 noch nicht setzen;
-  stattdessen im »ansonsten« ein neues »wenn« beginnen.
+- Geht nicht: Funk, Motoren, Servos, Grove-Sensoren. »ansonsten wenn«, `Array von (1) (2)` und Funktionen
+  (`Funktion tuWas (zahl)` … `ende`, `Aufruf tuWas (5)`) kann Blockst 0.4.1 noch nicht setzen;
+  statt »ansonsten wenn« im »ansonsten« ein neues »wenn« beginnen.
 - Wer das Gerät schüttelt oder neigt, sieht es sich bewegen.
 - Töne laufen nach der Uhr, auch wenn die Blöcke langsam oder einzeln drankommen.
 - Der Ton kommt nur aus dem Fenster für den Beamer, nicht vom Pult. Der Browser gibt ihn frei, sobald dort einmal
@@ -141,9 +182,10 @@ Calliope, Licht und Lautstärke gehen aber von 0 bis 100 Prozent.
 - Ein Programm fragt seine Tasten in der Schleife ab, statt auf ein Ereignis zu warten. Schaut die Klasse langsam
   zu, bleibt ein kurzer Klick darum zwei Blöcke lang gedrückt. Ist das Programm angehalten, bleibt die Taste unten,
   bis man sie noch einmal anklickt oder weiterlaufen lässt.
-- Geht: Bilder, Animation, Text und Zeichen, eine RGB-LED, Noten C4 bis H4, Tasten, Pins, Lage, Kompass, Lautstärke,
-  Licht, Temperatur, Beschleunigung, Zeitgeber, alle Schleifen, Warten, Variablen, Rechnen, Zufall.
-- Geht nicht: Funk, Listen, Grove-Sensoren, Funktionen, »sonst wenn«. Unbekannten Text meldet Blockst selbst, auf
+- Geht: Bilder, Animation, Text und Zeichen, eine RGB-LED, Noten, Tasten, Pins, Lage, Kompass, Lautstärke,
+  Licht, Temperatur, Beschleunigung, Zeitgeber, alle Schleifen, Warten, Variablen, Listen, Rechnen, Zufall. Mit einem Blockst nach 0.4.5 auch »sonst wenn«,
+  »Für Wert … aus der Liste«, Abbrechen, Rest, Wurzel, Winkel, Runden, »Erstelle Text aus«, einzelne LEDs und Töne.
+- Geht nicht: Funk, Motoren, Grove-Sensoren, Funktionen. Unbekannten Text meldet Blockst selbst, auf
   Englisch und mit Zeilennummer.
 - Anzeigedauern und Notenlängen sind am echten Gerät nicht nachgemessen.
 
@@ -196,9 +238,10 @@ gehe
 Geht: Bewegung, Drehen, Position, Rand und Abprallen, Stift und Stempel, sagen und denken, Kostüme, Größe,
 warten, Schleifen, Bedingungen, Nachrichten, Tasten, Maus, fragen, Stoppuhr, Variablen, Operatoren, Zufall,
 eigene Blöcke mit Eingaben, mehrere Skripte und Figuren zugleich, Klone, Listen, Ebenen, Bühnenbilder,
-Grafikeffekte (Farbe, Helligkeit, Durchsichtigkeit).
+Farben und Figuren berühren nach dem genauen Umriss, Mauszeiger, Grafikeffekte (Farbe, Helligkeit, Durchsichtigkeit).
+Folgt eine Figur dem Mauszeiger, braucht das Pult dafür den Zeiger (`m`).
 
-Geht nicht: Klänge, Musik, Farben berühren, die übrigen Grafikeffekte. Diese Blöcke und
+Geht nicht: Klänge, Musik, Video, Ziehen mit der Maus, die übrigen Grafikeffekte. Diese Blöcke und
 Tippfehler melden sich beim Übersetzen mit Blocknummer und Begründung.
 
 - **Klone:** höchstens 300 zugleich, wie in Scratch. Eine Variable gilt für alle Figuren; soll jeder Klon seine eigene
@@ -206,7 +249,7 @@ Tippfehler melden sich beim Übersetzen mit Blocknummer und Begründung.
 - **Listen:** Startwerte stehen bei den Variablen, `variables: (Zahlen: (3, 1, 4))`. Die Bühne zeigt sechs Einträge rund um
   den zuletzt geänderten.
 - **Bühnenbilder:** `backdrops: (costume(read("tag.svg"), name: "Tag"), costume(read("nacht.svg"), name: "Nacht"))`.
-- Berühren rechnet mit Rechteck oder Kreis, nicht mit der genauen Kontur.
+- Berühren rechnet mit dem genauen Umriss, beim eingebauten Ball mit einem Kreis.
 - Den Aufruf eines eigenen Blocks mit `call Vieleck (5)` schreiben, auch auf Deutsch. Ohne `call` läuft er
   ebenfalls, Blockst setzt ihn aber grau. Eine Definition gehört an den Anfang, sonst hängt Blockst sie an das
   Skript davor.

@@ -55,6 +55,8 @@ Each has two companions that need no slide. `scratch-still(..)` is the stage as 
   belongs to the program while the stage has the focus; `Esc` gives it back.
 - **Speaker view:** typstage's media buttons beside the slide do the same as `j`, `k` and `l`. In pointer mode (`m`) you
   can also click in the preview. The projector shows the same run, with the same random numbers.
+- **Long programs:** `zoom: ((2, 1), (3, "4-9"), (4, "follow"), (5, auto))` looks at script 1 on step 2, at blocks 4 to 9
+  on step 3, then follows the running block, then shows everything. Clicking a block zooms in on its script.
 - **Paging:** `start: 2` starts the program on step 2 of the slide. `steps: ((2, "step"), (3, "step"), (4, "resume"))`
   spreads it over several.
 
@@ -221,12 +223,19 @@ ende
 What has to be achieved follows from the plan, and the stage says at the end whether it was, or why the robot stopped.
 Blocks have different names from task to task; `commands: ("hüpfe weiter": "forward")` tells what a new one does.
 
+## Project files
+
+`sb3-stage(read("game.sb3", encoding: none), sprite: "Beetle", scripts: 1)` runs a whole Scratch project with its
+sprites and backdrops, and shows the scripts of one sprite. Blockst's `makecode-project` and `nepo-project` turn a saved
+MakeCode or Open Roberta project into text for `calliope-stage`, `microbit-stage` and `roberta-stage`. All three need a
+Blockst newer than 0.4.5; see the [manual](docs/anleitung.md).
+
 ## Limits
 
-- **Scratch:** no sounds, no music and no touching colours. Of the graphic effects there are color, brightness and ghost.
-  Touching works with a rectangle or circle, not with the exact outline.
-- **Calliope mini and micro:bit:** no radio, motors, Grove sensors or functions. "else if" cannot be typeset by
-  Blockst 0.4.1; put a new "if" inside "else" instead.
+- **Scratch:** no sounds, music, video or dragging. Of the graphic effects there are color, brightness and ghost.
+- **Calliope mini and micro:bit:** no radio, motors or Grove sensors. "else if", functions and filled arrays cannot be
+  typeset by Blockst 0.4.1; put a new "if" inside "else" instead.
+- **Open Roberta:** no functions, motors or radio.
 - **Robot and turtle:** no jumping, platforms, lists or "else if". Blocks Blockst does not know are typeset in grey.
 - A block that cannot run is reported when the deck is compiled, with its number and the reason.
 - Display times and note lengths have not been compared with real devices.
@@ -241,7 +250,7 @@ Blocks have different names from task to task; `commands: ("hüpfe weiter": "for
 ## License
 
 MIT. The interpreter and all figures were made for this package; it contains no code from Scratch, MakeCode or Open
-Roberta. Font and icons of the LED matrix come from microbit-dal and pxt-calliope, both MIT, see
+Roberta. Font and icons of the LED matrix come from microbit-dal and pxt-calliope, both MIT; costumes are read with resvg. See
 [LICENSE-THIRD-PARTY](LICENSE-THIRD-PARTY).
 
 Scratch, Calliope mini, micro:bit, MakeCode and Open Roberta are names of their owners: the Scratch Foundation, Calliope

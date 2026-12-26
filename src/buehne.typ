@@ -539,6 +539,7 @@
           deutsch: language.starts-with("de"),
           uebersprungen: befund.uebersprungen,
           buehne: (x: (sx + UEBER).pt(), y: UEBER.pt(), b: sw.pt(), h: sh.pt()),
+          masstab: f / .75,
           umrisse: if passt { bloecke } else { () },
           ..if nah { (nah: (blicke: blicke, svg: str(it.source), b: bb.pt(), h: h.pt(), k: calc.max(1, .75 * calc.max(1, max-scale / 100%) / f), f: f,
             teile: teile.zip(v.orte).map(((t, o)) => (o.x * f + UEBER.pt(), o.y * f + UEBER.pt(), t.b, t.h, t.y)))) },

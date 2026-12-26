@@ -79,6 +79,22 @@ gleich("Lage", bild(np("Warte bis gib geschüttelt Lage\nZeige Bild Herz", press
   gleich("Vergleiche", ("1 < 2", "2 ≤ 2", "3 ≠ 3", "nicht 1 = 2").map(b => var(" Variable n : Zahl ← 0\nwenn " + b + "\n  Setze n auf 1\nsonst\n  Setze n auf 2\nEnde").n), ("1", "1", "2", "1"))
   gleich("Animation zeigt ihre Bilder je 200 ms", (0.1, 0.3).map(t => bild(np("Zeige Animation Liste : Bild <- Herz Lächeln", still: t))), (HERZ, ".....|.#.#.|.....|#...#|.###."))
   gleich("Kommentar tut nichts", var(" Variable n : Zahl ← 0\nKommentar [Achtung]\nerhöhe n um 1"), (n: "1"))
+  // Diese Blöcke und Projektdateien liest erst ein Blockst nach 0.4.5.
+  import "@preview/blockst:0.4.1" as bl
+  if "nepo-project" in dictionary(bl) {
+    let v(code, ..a) = np(code, ..a).variables
+    let op(t) = v(" Variable a : Zahl ← 0\nSchreibe a " + t).a
+    gleich("Rechenblöcke", (op("(Rest von 10 ÷ 3)"), op("(Quadratwurzel 9)"), op("(Quadrat 5)"), op("(Absolutwert (-4))"), op("(sin 90)"), op("(aufrunden 2.1)"), op("(abrunden 2.9)"), op("(runden 2.5)")),
+      ("1", "3", "25", "4", "1", "3", "2", "3"))
+    gleich("Eigenschaften", (op("(4 ist gerade)"), op("(4 ist ungerade)"), op("(9 ist teilbar durch 3)")), ("true", "false", "true"))
+    gleich("Text aus", op("(Erstelle Text aus \"a\" 5 \"b\")"), "a5b")
+    gleich("Abbrechen", v(" Variable n : Zahl ← 0\nWiederhole 5 mal\n  Erhöhe n um 1\n  wenn n = 3\n    Die Schleife abbrechen"), (n: "3"))
+    gleich("Für Wert aus Liste", v(" Variable s : Zahl ← 0\n Variable l : Liste Zahl ← (Liste : Zahl ← 2 3 4)\nFür Wert Zahl i aus der Liste l\n  Erhöhe s um i"), (i: "4", s: "9"))
+    gleich("LED einzeln", bild(np("Setze LED x 1 y 0 Helligkeit 9")), ".#...|.....|.....|.....|.....")
+    gleich("Note A#4", np("Spiele ganze Note A#4", still: 0.5).tone, 466)
+    let p = bl.nepo-project(read("roberta.xml").replace("mbedActions_motor_on", "mbedActions_display_clear"))
+    gleich("Projektdatei", (p.unknown, bild(roberta-result(p.scripts.first(), press: ((0.5, "B"),), still: 0.6))), ((), ".....|.#.#.|.###.|..#..|....."))
+  }
   gleich("Englisch", { let r = roberta-result("Start\nshow image heart", language: "en"); bild(r) }, HERZ)
   gleich("Licht in Prozent", (10, 80).map(l => np("wenn gib Wert % Lichtsensor < 30\n  Schalte RGB LED an Farbe (#ffcc00)\nEnde", sensors: (light: l)).rgb.first()), ("#ffcc00", "#000000"))
   gleich("Viertelnote dauert eine halbe Sekunde", { let r = np("Spiele Viertelnote C4\nSpiele Viertelnote C4"); calc.round(r.seconds, digits: 1) }, 1.0)
