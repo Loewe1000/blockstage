@@ -472,9 +472,9 @@
   // Ein Wert allein gilt vom Aufruf der Folie an.
   let zoom = if type(zoom) == array { zoom } else { ((1, zoom),) }
   for b in zoom {
-    assert(type(b) == array and b.len() == 2 and type(b.at(0)) == int and b.at(0) >= 1 and (b.at(1) in (auto, "follow") or type(b.at(1)) == int
+    assert(type(b) == array and b.len() == 2 and type(b.at(0)) == int and b.at(0) >= 1 and (b.at(1) in (auto, "follow", "stage") or type(b.at(1)) == int
       or type(b.at(1)) == str and b.at(1).match(regex("^\\d+(-\\d+)?$")) != none), message:
-      "blockstage: `zoom` are pairs of a step number and what to look at: a script such as 2, blocks such as \"4-9\", \"follow\", or auto for everything."
+      "blockstage: `zoom` are pairs of a step number and what to look at: a script such as 2, blocks such as \"4-9\", \"follow\", \"stage\" for a large stage, or auto for everything."
       + " An example is `((2, 1), (3, \"4-9\"), (4, auto))`, not " + repr(b) + ".")
   }
   std.layout(platz => {
@@ -509,9 +509,9 @@
         ..if "mass" in b { (..b.mass, b.an) }))).join()
       // Zum Hineinfahren zeichnet der Rahmen die Bloecke selbst; das Bild von
       // Typst bleibt dann fuer Uebersicht und Papier.
-      let nah = zoom.len() > 0 or f < .75 * .85 * calc.min(1, max-scale / 100%)
+      let nah = zoom.any(z => z.at(1) not in ("stage", auto)) or f < .75 * .85 * calc.min(1, max-scale / 100%)
       let anzahl = teile.map(t => t.bloecke.len())
-      let ziel(w) = if w == auto { none } else if w == "follow" { w } else if type(w) == int {
+      let ziel(w) = if w == auto { none } else if w in ("follow", "stage") { w } else if type(w) == int {
         assert(w >= 1 and w <= teile.len(), message: "blockstage: `zoom` asks for script " + str(w) + ", but the program has " + str(teile.len()) + ".")
         (anzahl.slice(0, w - 1).sum(default: 0) + 1, anzahl.slice(0, w).sum())
       } else {
@@ -533,6 +533,7 @@
           tempo: tempo,
           lage: lage,
           farben: (art.wert, art.marke),
+          blicke: blicke,
           texte: if last.art == "robot" { ERGEBNIS },
           geraet: if geraet { (bild: art.bild, abfrage: befund.abfrage, nepo: last.nepo, knoepfe: befund.knoepfe, gesten: befund.gesten,
             fuehler: befund.fuehler.map(n => (n, FUEHLER.keys().position(k => k == n), ..fuehler-von(last.art).at(n).slice(1)))) },
@@ -541,7 +542,7 @@
           buehne: (x: (sx + UEBER).pt(), y: UEBER.pt(), b: sw.pt(), h: sh.pt()),
           masstab: f / .75,
           umrisse: if passt { bloecke } else { () },
-          ..if nah { (nah: (blicke: blicke, svg: str(it.source), b: bb.pt(), h: h.pt(), k: calc.max(1, .75 * calc.max(1, max-scale / 100%) / f), f: f,
+          ..if nah { (nah: (svg: str(it.source), b: bb.pt(), h: h.pt(), k: calc.max(1, .75 * calc.max(1, max-scale / 100%) / f), f: f,
             teile: teile.zip(v.orte).map(((t, o)) => (o.x * f + UEBER.pt(), o.y * f + UEBER.pt(), t.b, t.h, t.y)))) },
         )) + ",WASM=\"" + wasm-text + "\";\n" + boot + "</script>"
       )
@@ -602,8 +603,10 @@
 /// - `zoom` looks at a part of a long program: a list of pairs `(step, part)`,
 ///   where a part is the number of a script such as `2`, blocks such as
 ///   `"4-9"`, counted from top to bottom, `"follow"` to stay with the block that
-///   is running, or `auto` for the whole program. One part alone holds from the
-///   beginning. Blocks that had to shrink can also be clicked to look closer.
+///   is running, or `auto` for the whole program. `"stage"` covers the slide
+///   with the stage, as large as it gets. One part alone holds from the
+///   beginning. Blocks that had to shrink can also be clicked to look closer,
+///   and the last button below the stage enlarges it.
 /// - `still` picks the picture on paper: `auto` is the end of the run, or four
 ///   seconds in if it never ends; a number is a time in seconds;
 ///   `(blocks: 12)` stops after that many blocks.

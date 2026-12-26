@@ -57,6 +57,8 @@ Each has two companions that need no slide. `scratch-still(..)` is the stage as 
   can also click in the preview. The projector shows the same run, with the same random numbers.
 - **Long programs:** `zoom: ((2, 1), (3, "4-9"), (4, "follow"), (5, auto))` looks at script 1 on step 2, at blocks 4 to 9
   on step 3, then follows the running block, then shows everything. Clicking a block zooms in on its script.
+- **Large stage:** the last button below the stage lets it fill the slide, for playing a game or for the back row. With
+  `zoom: ((2, "stage"), (3, auto))` paging does the same.
 - **Paging:** `start: 2` starts the program on step 2 of the slide. `steps: ((2, "step"), (3, "step"), (4, "resume"))`
   spreads it over several.
 

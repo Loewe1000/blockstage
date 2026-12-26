@@ -37,7 +37,7 @@ Wichtige Angaben für `scratch-stage`:
 | `figure`, `figure-name`, `x`, `y`, `direction`, `size` | Hauptfigur; eingebaut sind `arrow`, `beetle`, `beetle2`, `ball`, `paddle`, `box`, `turtle` |
 | `start` | Folienschritt, auf dem das Programm von selbst losläuft |
 | `steps` | weitere Aufträge, etwa `((2, "step"), (3, "resume"))`; auch `"start"`, `"stop"`, `"pause"` |
-| `zoom` | worauf die Blöcke auf welchem Schritt zeigen, siehe »Lange Programme« |
+| `zoom` | was auf welchem Schritt groß zu sehen ist, siehe »Lange Programme« und »Große Bühne« |
 | `still` | Bild auf Papier: `auto` (Ende, bei endlosen Programmen nach 4 s), Sekunden oder `(blocks: 12)` |
 | `seed` | fester Startwert für Zufallszahlen |
 | `speed` | `"slow"`, `"medium"` (Block für Block) oder `"full"` (wie Scratch); `auto` nimmt für kurze Programme `"medium"`, für lange, endlose und gesteuerte `"full"` |
@@ -84,6 +84,17 @@ Die vollständige Liste steht über `scratch-stage` in `src/buehne.typ`.
 ist einer, von oben nach unten gezählt. `"follow"` fährt mit dem laufenden Block mit, `auto` zeigt alles. Ein Klick
 auf einen Block holt sein Skript heran, der nächste zeigt wieder alles; herangeholt lassen sich die Blöcke mit der Maus
 verschieben. Was am Pult herangeholt wird, folgt im Saal. Auf Papier steht immer das ganze Programm.
+
+## Große Bühne
+
+```typ ignore
+#scratch-stage(start: 2, zoom: ((2, "stage"), (3, auto)), spiel)
+```
+
+Mit `"stage"` füllt die Bühne die Folie, so groß es geht; die Knöpfe bleiben darunter. Blöcke und Titel sind so lange
+zugedeckt. Dasselbe macht der letzte Knopf unter der Bühne, und noch einmal gedrückt macht er sie wieder klein. Das geht
+bei jeder Bühne, auch bei Geräten, Roboter und Schildkröte, und mitten im Lauf. Am Pult gedrückt, wächst sie auch im
+Saal. `zoom: "stage"` allein zeigt sie vom Aufruf der Folie an groß. Auf Papier bleibt sie neben den Blöcken.
 
 ## Projektdateien
 

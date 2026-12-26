@@ -232,3 +232,14 @@ ende
 == Näher heran
 #scratch-stage(language: "de", start: 2, speed: "slow", zoom: ((2, "follow"), (3, "20-22"), (4, auto)),
   "Wenn die grüne Flagge angeklickt\n" + range(1, 31).map(i => "gehe (" + str(i) + ") er Schritt").join("\n"))
+
+== Große Bühne
+#scratch-stage(language: "de", zoom: ((2, "stage"), (3, auto)), start: 2, speed: "full", position: true, ```
+Wenn die grüne Flagge angeklickt
+wiederhole fortlaufend
+  gehe zu [Mauszeiger v]
+ende
+```)
+
+== Danach
+Nichts.

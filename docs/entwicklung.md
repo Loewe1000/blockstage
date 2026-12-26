@@ -26,6 +26,9 @@ In der Mediensteuerung meldet sich die Bühne über die Brücke als Medium an (`
 ist ein Block. typstage schickt jeden Befehl an genau ein Fenster. Meist führt das Pult; lief das Programm aber schon,
 bevor es aufging, führt der Saal. Er übernimmt vom Pult darum nur einen neuen Stand, nicht die Wiederholung eines alten.
 
+Für die große Bühne wächst der Rahmen selbst auf die ganze Folie. typstage kennt das nicht; blockstage legt dafür ein
+Stilblatt in die Seite und liest die Farbe der Folie aus ihrer ersten Fläche (`papier` in `assets/buehne-boot.js`).
+
 ### Warum keine vorhandene Lösung
 
 Stand Dezember 2026:
@@ -75,3 +78,4 @@ bash scripts/pruefen.sh` gegen eine lokale Fassung; ohne `BLOCKST` überspringen
    zeigt sie in seiner Leiste, solange die Folie da ist, und schickt den Druck zurück (`{typstage: 1, knopf: id}`).
    Dann braucht es weder Zeigermodus noch kleine Knöpfe in der Vorschau, und der Stift bleibt in der Hand.
 7. Eine Datei, die mehrere Rahmen gemeinsam nutzen, damit die Maschine nur einmal im Deck liegt.
+8. Ein Rahmen darf die ganze Folie verlangen und erfährt ihre Farbe. Heute greift die große Bühne dafür in die Seite.

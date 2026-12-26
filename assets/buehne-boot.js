@@ -303,6 +303,8 @@ var ZEICHEN = {
   slow: "<path d='M6 3.5 10.5 8 6 12.5' {S}/>",
   medium: "<path d='M3.5 3.5 8 8l-4.5 4.5M8 3.5 12.5 8 8 12.5' {S}/>",
   full: "<path d='M1.5 3.5 6 8l-4.5 4.5M5.8 3.5 10.3 8l-4.5 4.5M10.1 3.5 14.6 8l-4.5 4.5' {S}/>",
+  gross: "<path d='M9.5 2.5h4v4M13.3 2.7 9.4 6.6M6.5 13.5h-4v-4M2.7 13.3l3.9-3.9' {S}/>",
+  klein: "<path d='M13.7 6.4h-4v-4M9.9 6.2l3.7-3.7M2.3 9.6h4v4M6.1 9.8l-3.7 3.7' {S}/>",
   neu: "<path d='M4.1 4.6A5.3 5.3 0 1 1 2.7 8.4' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round'/><path d='M1.9 1.9v4.6h4.6z' fill='currentColor'/>"
 };
 function bildchen(n) { return "<svg viewBox='0 0 16 16'>" + ZEICHEN[n].replace("{S}", "fill='none' stroke='currentColor' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'") + "</svg>"; }
@@ -329,6 +331,13 @@ var tKnoepfe = TEMPI.map(function (t, i) {
   return k;
 });
 if (eng) tempo.className = "eng";
+if (DATEN.buehne.b < 250) leiste.className = "schmal";
+var kGross = knopf("gross", "", function () { vonHand(blick === "stage" ? zuvor : "stage"); });
+function malGross(an) {
+  var t = an ? wort("Bühne verkleinern", "Shrink the stage") : wort("Bühne groß zeigen", "Enlarge the stage");
+  kGross.innerHTML = bildchen(an ? "klein" : "gross"); kGross.title = t; kGross.setAttribute("aria-label", t);
+}
+malGross(false);
 // Ein Druck auf einen Knopf nimmt der Buehne die Tasten nicht weg.
 leiste.addEventListener("pointerdown", function (e) { e.preventDefault(); window.focus(); });
 leiste.addEventListener("mousedown", function (e) { e.preventDefault(); });
@@ -436,6 +445,7 @@ function starte(pause) {
   var d = new Date(); notiere(["d", d.getTime() - d.getTimezoneOffset() * 60000]);
   // typstage stellt einen Start manchmal zweimal zu; was gedrueckt ist, bleibt es.
   for (var t in haelt) notiere(["t", t, 1]);
+  if (DATEN.maus && zeiger) notiere(["m", zeiger[0], zeiger[1]]);   // Scratch weiss immer, wo die Maus steht.
   if (G) G.fuehler.forEach(function (f) { if (FW[f[1]] !== DATEN.programm.fuehler[f[0]]) notiere(["w", f[1], FW[f[1]]]); });
 }
 function stoppe() {
@@ -595,12 +605,24 @@ function ort(e) {
   var r = buehne.getBoundingClientRect();
   return [Math.round((e.clientX - r.left) / r.width * B - B / 2), Math.round(H / 2 - (e.clientY - r.top) / r.height * H)];
 }
-var mausBild = -1;
-function maus(e, immer) {
-  if (!DATEN.maus || Z.z !== "lauf") return;
-  if (!immer && (S && S.bild === mausBild || folgt)) return;
+// Je Programmbild zaehlt eine Bewegung. Kommt eine zweite, wartet sie auf das
+// naechste Bild; sonst fehlte, wo die Maus stehen blieb.
+var mausBild = -1, mausOffen = null, zeiger = null;
+function mausNach() {
+  if (!mausOffen || S && S.bild === mausBild) return;
+  var p = mausOffen;
+  mausOffen = null;
+  if (Z.z !== "lauf" || folgt) return;
   if (S) mausBild = S.bild;
-  var p = ort(e);
+  nimm(); notiere(["m", p[0], p[1]]);
+}
+function maus(e, immer) {
+  if (!DATEN.maus) return;
+  var p = zeiger = ort(e);
+  if (Z.z !== "lauf" || !immer && folgt) return;
+  if (!immer && S && S.bild === mausBild) { mausOffen = p; return; }
+  mausOffen = null;
+  if (S) mausBild = S.bild;
   nimm(); notiere(["m", p[0], p[1]]);
 }
 buehne.addEventListener("pointerdown", function (e) {
@@ -623,9 +645,10 @@ feld.addEventListener("keydown", function (e) {
 });
 
 // ── Malen ─────────────────────────────────────────────────────────────────
-var fein = 0;
+var fein = 0, stufe = 1;
 function feinheit(px) {
-  var f = Math.min(4, Math.max(1, (px || 1) * (devicePixelRatio || 1)));
+  if (px) stufe = px;
+  var f = Math.min(gross.an ? Math.max(4, 2000 / DATEN.buehne.b) : 4, Math.max(1, stufe * gross.g * (devicePixelRatio || 1)));
   if (f === fein) return;
   fein = f;
   [spurbild, figurbild].forEach(function (c) {
@@ -785,8 +808,8 @@ function maleMarken() {
 
 // ── Naeher heran ──────────────────────────────────────────────────────────
 // `blick` sagt, was zu sehen ist: nichts fuer alles, zwei Blocknummern, "follow"
-// oder ein Ausschnitt von Hand. `lage` ist, wo die Tafel gerade steht.
-var blick = null, blickNr = 0, blickGesehen = 0, lage = { k: 1, x: 0, y: 0 }, folgtBlock = 0;
+// "stage" fuer die grosse Buehne oder ein Ausschnitt von Hand. `lage` ist, wo die Tafel gerade steht.
+var blick = null, zuvor = null, blickNr = 0, blickGesehen = 0, lage = { k: 1, x: 0, y: 0 }, folgtBlock = 0;
 function kasten(n) {
   var u = DATEN.umrisse[n - 1], m = MASSE[n - 1];
   return u && [u[0], u[1], u[0] + m[0] * u[2], u[1] + m[1] * u[2]];
@@ -799,7 +822,10 @@ function stelleTafel(k, x, y) {
   sicht.classList.toggle("heran", k > 1);
 }
 function mitte(k, a) { stelleTafel(k, (NAH.b + 10) / 2 - (a[0] + a[2]) / 2 * k, (NAH.h + 10) / 2 - (a[1] + a[3]) / 2 * k); }
-function schau() {
+function schau(sofort) {
+  vergroessere(blick === "stage", sofort);
+  if (blick === "stage") return;
+  zuvor = blick;
   if (!NAH) return;
   folgtBlock = 0;
   if (!blick) return stelleTafel(1, 0, 0);
@@ -825,6 +851,85 @@ function verfolge() {
     stelleTafel(k, 14 - a[0] * k, h / 2 - (a[1] + a[3]) / 2 * k);
   }
   folgtBlock = n;
+}
+
+// ── Die grosse Buehne ─────────────────────────────────────────────────────
+// Der Rahmen waechst auf die ganze Folie, und die Buehne darin auf das groesste
+// Mass, unter dem die Knoepfe noch Platz haben. Die Bloecke bleiben an ihrem
+// Ort und werden zugedeckt. typstage setzt die Masse des Rahmens bei jeder
+// Aenderung des Fensters neu; ein Stilblatt mit `!important` geht dem vor.
+var gross = { an: false, g: 1, uhr: 0, ort: "" };
+var grund = document.body.insertBefore(neu("div", { id: "grund" }), buehne);
+var kasten0 = null, folie = null;
+try { kasten0 = frameElement.parentElement; folie = parent.document.getElementById("ts-stage"); } catch (x) {}
+if (!folie) kGross.hidden = true;
+function stilblatt() {
+  var d = parent.document;
+  if (d.getElementById("blockstage-gross")) return;
+  var s = d.createElement("style");
+  s.id = "blockstage-gross";
+  s.textContent = "@media screen{.blockstage-kasten{overflow:visible!important;z-index:60!important}"
+    + ".blockstage-gross{position:absolute!important;left:var(--bs-x)!important;top:var(--bs-y)!important;"
+    + "width:var(--bs-b)!important;height:var(--bs-h)!important;max-width:none!important;max-height:none!important}}";
+  d.head.appendChild(s);
+}
+// Die Farbe der Folie ist ihre erste Flaeche. Ist das ein Verlauf oder ein Bild,
+// entscheidet die Schrift ueber hell oder dunkel.
+function papier() {
+  var p = kasten0.closest(".ts-slide"), f = p && p.querySelector(".ts-bg svg path");
+  if (f && f.getBoundingClientRect().width > folie.getBoundingClientRect().width * .95) {
+    var c = f.getAttribute("fill") || "";
+    if (/^#[0-9a-f]{6}$/i.test(c)) return c;
+  }
+  var t = (getComputedStyle(document.body).color.match(/[\d.]+/g) || [0, 0, 0]).map(Number);
+  return t[0] + t[1] + t[2] > 480 ? "#14171c" : "#fff";
+}
+function platziere() {
+  var f = frameElement, a = folie.getBoundingClientRect(), k = kasten0.getBoundingClientRect();
+  if (!a.width || !k.width) return;
+  // `aussen`: wie stark die Folie den Kasten vergroessert, `m`: dasselbe fuer den Rahmen.
+  var aussen = k.width / kasten0.offsetWidth, m = aussen * (parseFloat(f.dataset.skala) || 1);
+  var b = a.width / m, h = a.height / m, x = (k.left - a.left) / m, y = (k.top - a.top) / m;
+  var ort = [b, h, x, y, aussen, f.style.width].join();
+  if (ort === gross.ort) return;
+  gross.ort = ort;
+  f.style.setProperty("--bs-x", (a.left - k.left) / aussen + "px"); f.style.setProperty("--bs-y", (a.top - k.top) / aussen + "px");
+  f.style.setProperty("--bs-b", b + "px"); f.style.setProperty("--bs-h", h + "px");
+  f.classList.add("blockstage-gross"); kasten0.classList.add("blockstage-kasten");
+  document.body.style.cssText = "overflow:visible;left:" + x + "px;top:" + y + "px;right:auto;bottom:auto;width:" + f.style.width + ";height:" + f.style.height;
+  var rand = h * .03, bu = DATEN.buehne, g = Math.min((h - 2 * rand - 38) / bu.h, (b - 2 * rand) / bu.b);
+  var l = (b - bu.b * g) / 2 - x, o = (h - bu.h * g - 38) / 2 - y;
+  gross.g = g;
+  document.body.offsetWidth;   // erst hier stehen, dann von hier aus wachsen
+  buehne.style.transform = "translate(" + (l - bu.x) + "px," + (o - bu.y) + "px) scale(" + g + ")";
+  leiste.style.left = l + "px"; leiste.style.top = o + bu.h * g + 8 + "px"; leiste.style.width = bu.b * g + "px";
+  feinheit();
+}
+function vergroessere(an, sofort) {
+  if (!folie || an === gross.an) return;
+  gross.an = an;
+  clearTimeout(gross.uhr);
+  document.body.classList.toggle("fahrt", !sofort);
+  malGross(an);
+  if (an) {
+    stilblatt();
+    grund.style.background = papier();
+    gross.ort = "";
+    platziere();
+    document.body.classList.add("gross");
+    return;
+  }
+  document.body.classList.remove("gross");
+  var bu = DATEN.buehne;
+  buehne.style.transform = "";
+  leiste.style.left = bu.x + "px"; leiste.style.top = bu.y + bu.h + 8 + "px"; leiste.style.width = bu.b + "px";
+  // Erst wenn alles wieder an seinem Platz ist, schrumpft der Rahmen.
+  if (sofort) raeume(); else gross.uhr = setTimeout(raeume, 480);
+}
+function raeume() {
+  frameElement.classList.remove("blockstage-gross"); kasten0.classList.remove("blockstage-kasten");
+  document.body.style.cssText = ""; document.body.classList.remove("fahrt");
+  gross.g = 1; feinheit();
 }
 function vonHand(b) { blick = b; blickNr++; schau(); }
 if (NAH) {
@@ -906,9 +1011,10 @@ function takt(jetzt) {
     var t = DAUER[Z.t] || TAKT;
     while (rest >= t && Z.z === "lauf") { rest -= t; if (DAUER[Z.t]) einBlock(); else einBild(); }
   }
-  if (jetzt - geschaut > 400) { geschaut = jetzt; zu = verdeckt(); }
+  if (jetzt - geschaut > 400) { geschaut = jetzt; zu = verdeckt(); if (gross.an) platziere(); }
   var marke = [zu, W.b_n(), Z.z, Z.t, Z.r, folgt, buch.length, document.hasFocus()].join();
   if (marke !== altMarke || malen) { altMarke = marke; malen = false; hole(); male(); }
+  mausNach();
   if (G) zeigeTon(performance.now());
   // Ein Stand kann verlorengehen, wenn der Saal neu laedt. Darum immer wieder.
   if (PULT && jetzt - herz > 800) { herz = jetzt; gemeldet = ""; }
@@ -949,28 +1055,32 @@ function befiehl(was, wert) {
 }
 
 // ── typstage ──────────────────────────────────────────────────────────────
-var gehoert = false;
+var gehoert = false, frisch = true;
 function auftrag(a) {
   if (a.tu === "start") { starte(false); if (DATEN.tasten.length) window.focus(); }
   else if (a.tu === "stop") stoppe();
   else if (a.tu === "pause") { if (Z.z === "lauf") Z.z = "pause"; }
   else if (a.tu === "resume") weiter();
   else if (a.tu === "step") einzeln();
-  else if (a.tu === "blick") { blick = NAH ? NAH.blicke[a.nr] : null; schau(); }
+  else if (a.tu === "blick") { blick = DATEN.blicke[a.nr]; if (blick !== "stage") zuvor = blick; }
 }
 addEventListener("message", function (e) {
   var d = e.data;
   if (!d || d.typstage !== 1 || e.source !== parent) return;
-  if (d.mass) { feinheit(d.px); return; }
+  if (d.mass) { feinheit(d.px); if (gross.an) platziere(); return; }
   if (d.spiegel) { folge(d.stand); return; }
   if (d.medium) { befiehl(d.medium, d.wert); return; }
   // Die Folie ist fort: stehen bleiben und die Tasten zurueckgeben.
-  if (d.stop) { if (Z.z === "lauf") Z.z = "pause"; folgt = false; abgeben(); return; }
+  if (d.stop) { if (Z.z === "lauf") Z.z = "pause"; folgt = false; frisch = true; abgeben(); return; }
   if (d.jobs) {
     var erst = !gehoert;
     gehoert = true;
-    if (d.reset) { bereit(); gesehen = ""; blick = null; schau(); }
+    var alt = d.reset ? NaN : blick;
+    if (d.reset) { bereit(); gesehen = ""; blick = zuvor = null; }
     d.jobs.forEach(auftrag);
+    // Beim Betreten der Folie steht alles gleich da, danach faehrt es.
+    if (blick !== alt) schau(frisch);
+    frisch = false;
     if (erst) Z.e = 1;
   }
 });
@@ -986,7 +1096,7 @@ lade().then(function () {
   feinheit(skala);
   requestAnimationFrame(takt);
   // Fuer Pruefungen von aussen.
-  window.buehne = { get stand() { return S; }, get klang() { return K && K.bei == null ? note(performance.now() - K.ab) : null; }, get lauf() { return { lage: lage, r: Z.r, s: Z.s, z: Z.z, t: Z.t, n: W.b_n(), folgt: folgt, buch: buch }; } };
+  window.buehne = { get stand() { return S; }, get klang() { return K && K.bei == null ? note(performance.now() - K.ab) : null; }, get lauf() { return { gross: gross.an, lage: lage, r: Z.r, s: Z.s, z: Z.z, t: Z.t, n: W.b_n(), folgt: folgt, buch: buch }; } };
   melde(0);
 }, function (e) { hinweis.hidden = false; hinweis.textContent = wort("Die Bühne konnte nicht starten: ", "The stage could not start: ") + e.message; });
 })();

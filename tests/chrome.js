@@ -425,6 +425,9 @@ async function mauszeiger(h) {
   await auf(.75, null, ["mouseMoved"]);
   await h.bis(`${RAHMEN}[0].contentWindow.buehne.stand.figuren[0].x > 100`, 3000); let a = await h.lies();
   pruefe("Figur folgt der Maus ohne Klick", Math.abs(a.x - 120) < 3 && Math.abs(a.y) < 3, [a.x, a.y]);
+  // Zwei Bewegungen im selben Programmbild: Es gilt die letzte.
+  await Promise.all([.3, .4, .25].map(x => auf(x, null, ["mouseMoved"]))); await schlaf(300); a = await h.lies();
+  pruefe("Die letzte Bewegung zählt", Math.abs(a.x + 120) < 3, a.x);
   await auf(.25, null, ["mousePressed"]); await schlaf(300); await auf(.25, null, ["mouseReleased"]); await schlaf(100); a = await h.lies();
   pruefe("Maustaste wirkt", Math.abs(a.x + 120) < 3 && a.figuren[0].groesse > 102, [a.x, a.figuren[0].groesse]);
   await h.c.taste("n"); const p = await h.c.zweites(); await p.ev(FEHLER);
@@ -505,8 +508,52 @@ async function zoompult(h) {
   pruefe("Pult: und wieder zurück", a.k === 1 && b.k === 1, [a, b]);
   const f = await h.fehler(p); pruefe("keine Skriptfehler am Pult", f.length === 0, f);
 }
+const wieGross = (h, k) => (k || h.c).ev(`(() => { const f = ${RAHMEN}[0], d = f.contentDocument, w = f.contentWindow, a = f.getBoundingClientRect(), s = a.width / w.innerWidth, t = document.getElementById("ts-stage").getBoundingClientRect(),
+  q = e => { const r = d.querySelector(e).getBoundingClientRect(); return [a.left + r.left * s - t.left, a.top + r.top * s - t.top, r.width * s, r.height * s].map(Math.round); };
+  return { an: w.buehne.lauf.gross, z: w.buehne.lauf.z, folie: [t.width, t.height].map(Math.round), buehne: q("#buehne"), leiste: q("#leiste"), rahmen: [a.width, a.height].map(Math.round), punkte: d.querySelector("canvas").width }; })()`);
+const fuellt = a => a.buehne[3] > a.folie[1] * .8 && a.buehne[1] >= 0 && a.leiste[1] + a.leiste[3] <= a.folie[1] + 1 && Math.abs(a.buehne[0] * 2 + a.buehne[2] - a.folie[0]) < 4
+  && Math.abs(a.buehne[2] / a.buehne[3] - 4 / 3) < .02;
+async function gross(h) {
+  await h.auf(21, 1); const vor = await wieGross(h);
+  pruefe("Bühne erst in ihrer Spalte", !vor.an && !fuellt(vor), vor);
+  await h.c.taste("PageDown"); await schlaf(900); let a = await wieGross(h);
+  pruefe("Der Schritt macht sie so groß wie die Folie", a.an && a.z === "lauf" && fuellt(a) && a.punkte > vor.punkte, [vor, a]);
+  pruefe("Dahinter die Farbe der Folie", await h.c.ev(`getComputedStyle(${RAHMEN}[0].contentDocument.getElementById("grund")).backgroundColor`) === "rgb(255, 255, 255)", a);
+  await h.maus("#buehne", null, .75, ["mouseMoved"]); await schlaf(200);
+  let p = await h.lies();
+  pruefe("Der Mauszeiger trifft auch groß", Math.abs(p.x - 120) < 3 && Math.abs(p.y) < 3, [p.x, p.y]);
+  await h.c.ruf("Emulation.setDeviceMetricsOverride", { width: 1000, height: 700, deviceScaleFactor: 1, mobile: false }); await schlaf(900); a = await wieGross(h);
+  pruefe("Auch in einem anderen Fenster", fuellt(a), a);
+  await h.c.ruf("Emulation.clearDeviceMetricsOverride"); await schlaf(900);
+  await h.knopf("gross"); await schlaf(900); a = await wieGross(h);
+  pruefe("Der Knopf macht sie wieder klein", !a.an && a.buehne.join() === vor.buehne.join() && a.leiste.join() === vor.leiste.join() && a.rahmen.join() === vor.rahmen.join(), [vor, a]);
+  await h.knopf("gross"); await schlaf(900); a = await wieGross(h);
+  pruefe("Und groß", fuellt(a), a);
+  await h.c.taste("PageUp"); await schlaf(900); a = await wieGross(h);
+  pruefe("Zurückblättern macht klein", !a.an && a.rahmen.join() === vor.rahmen.join(), a);
+  await h.auf(21, 2); a = await wieGross(h);
+  pruefe("Beim Sprung auf den Schritt gleich groß", fuellt(a), a);
+  await h.c.ev(`location.hash = "slide-22-1"`); await schlaf(1500);
+  pruefe("Verlassen liegt nichts mehr über der Folie", await h.c.ev(`${RAHMEN}.length === 0 && document.elementFromPoint(innerWidth / 2, innerHeight / 2).tagName !== "IFRAME"`), await h.c.ev(`document.elementFromPoint(innerWidth / 2, innerHeight / 2).outerHTML.slice(0, 200)`));
+  // Mitten in der Fahrt umgekehrt.
+  await h.auf(21, 1); await h.knopf("gross"); await schlaf(120); await h.c.ev(`${RAHMEN}[0].contentDocument.querySelector("[data-tu=gross]").focus()`);
+  await h.knopf("gross"); await schlaf(900); a = await wieGross(h);
+  pruefe("Umkehren mitten in der Fahrt", !a.an && a.rahmen.join() === vor.rahmen.join(), a);
+}
+async function grosspult(h) {
+  await h.auf(21, 1); await h.c.taste("n");
+  const p = await h.c.zweites(); await p.ev(FEHLER);
+  await h.bis(`${RAHMEN}.length > 0`, 15000, p); await schlaf(1500);
+  await p.taste("m"); await schlaf(300);
+  await h.knopf("gross", p); await schlaf(1200);
+  let a = await wieGross(h, p), b = await wieGross(h);
+  pruefe("Pult: groß in beiden Fenstern", a.an && b.an && fuellt(b) && a.buehne[2] > a.folie[0] * .55, [a, b]);
+  await h.knopf("gross", p); await schlaf(1200); a = await wieGross(h, p); b = await wieGross(h);
+  pruefe("Pult: und wieder klein", !a.an && !b.an, [a, b]);
+  const f = await h.fehler(p); pruefe("keine Skriptfehler am Pult", f.length === 0, f);
+}
 const medienpult = h => medien(h, true), mediensaal = h => medien(h, false);
-const alle = { fuehrung, dazu, leiste, geraete, mediensaal, medienpult, tasten, endlos, frage, einzeln, gleiten, pult, calliope, calliopepult, welten, klone, klonepult, mauszeiger, zoom, zoompult };
+const alle = { fuehrung, dazu, leiste, geraete, mediensaal, medienpult, tasten, endlos, frage, einzeln, gleiten, pult, calliope, calliopepult, welten, klone, klonepult, mauszeiger, zoom, zoompult, gross, grosspult };
 const eigene = { projekt, projektpult };   // brauchen examples/projekt.typ
 const nur = process.argv.slice(3);
 Promise.all((nur.length ? nur : Object.keys(alle)).map(k =>

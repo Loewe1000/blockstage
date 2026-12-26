@@ -46,6 +46,18 @@ body{position:absolute;inset:0;user-select:none;-webkit-user-select:none}
 .wert.gross b{font-size:1.333em;min-width:3em;padding:.2em .3em}
 .wert b.lage{background:#4c97ff}
 #buehne.steuert{border-color:#2b3440;box-shadow:0 0 0 1px #2b3440}
+#grund{position:fixed;inset:0;z-index:5;opacity:0;visibility:hidden;pointer-events:none}
+.gross #grund{opacity:1;visibility:visible;pointer-events:auto}
+.gross>#buehne,.gross>#leiste,.fahrt>#buehne,.fahrt>#leiste{z-index:6}
+#buehne{transform-origin:0 0}
+.fahrt #grund{transition:opacity .3s,visibility .3s}
+.fahrt>#buehne{transition:transform .45s cubic-bezier(.4,0,.2,1)}
+.fahrt>#leiste{transition:left .45s cubic-bezier(.4,0,.2,1),top .45s cubic-bezier(.4,0,.2,1),width .45s cubic-bezier(.4,0,.2,1)}
+@media (prefers-reduced-motion:reduce){.fahrt>*{transition:none!important}}
+#leiste.schmal{gap:4px}
+#leiste.schmal button{min-width:28px;padding:0 5px}
+#leiste.schmal button.haupt{width:38px}
+#leiste.schmal #tempo button{width:28px}
 #hinweis{position:absolute;left:50%;bottom:5%;transform:translateX(-50%);max-width:90%;padding:.4em .8em;border-radius:3px;
   background:#2b3440;color:#fff;pointer-events:none}
 #hinweis[hidden]{display:none}
