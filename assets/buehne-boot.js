@@ -40,7 +40,19 @@ function verdeckt() {
 
 // ── Aufbau ────────────────────────────────────────────────────────────────
 var NS = "http://www.w3.org/2000/svg";
-var marken = document.body.appendChild(document.createElementNS(NS, "svg"));
+// Zum Hineinfahren liegen die Bloecke im Rahmen, sonst unter ihm im Bild der Folie.
+var NAH = DATEN.nah, sicht = neu("div", { id: "sicht" }, document.body), tafel = neu("div", { id: "tafel" }, sicht);
+if (NAH) {
+  sicht.className = "nah";
+  sicht.style.width = NAH.b + 10 + "px"; sicht.style.height = NAH.h + 10 + "px";
+  NAH.teile.forEach(function (t) {
+    var b = neu("img", { alt: "", draggable: "false" }, tafel);
+    b.style.cssText = "left:" + t[0] + "px;top:" + t[1] + "px;width:" + t[2] * NAH.f + "px;height:" + t[3] * NAH.f + "px";
+    b.src = "data:image/svg+xml," + encodeURIComponent(NAH.svg.replace(/^(\s*<svg[^>]*?) width="[^"]*" height="[^"]*"\s*viewBox="[^"]*"/,
+      function (_, a) { return a + ' width="' + t[2] + '" height="' + t[3] + '" viewBox="0 ' + t[4] + " " + t[2] + " " + t[3] + '"'; }));
+  });
+}
+var marken = tafel.appendChild(document.createElementNS(NS, "svg"));
 marken.id = "marken";
 var buehne = neu("div", { id: "buehne" }, document.body);
 buehne.style.cssText = "left:" + DATEN.buehne.x + "px;top:" + DATEN.buehne.y + "px;width:" + DATEN.buehne.b + "px;height:" + DATEN.buehne.h
@@ -419,6 +431,7 @@ function starte(pause) {
   nachlauf = false;
   rest = DAUER[Z.t] || 0;   // Der erste Block kommt sofort.
   W.b_flagge(Z.s);
+  var d = new Date(); notiere(["d", d.getTime() - d.getTimezoneOffset() * 60000]);
   // typstage stellt einen Start manchmal zweimal zu; was gedrueckt ist, bleibt es.
   for (var t in haelt) notiere(["t", t, 1]);
   if (G) G.fuehler.forEach(function (f) { if (FW[f[1]] !== DATEN.programm.fuehler[f[0]]) notiere(["w", f[1], FW[f[1]]]); });
@@ -482,6 +495,7 @@ function wende(e) {
   else if (e[1] === "a") W.b_antwort(schicke(e[2]));
   else if (e[1] === "g") W.b_geste(schicke(e[2]));
   else if (e[1] === "w") W.b_fuehler(e[2], e[3]);
+  else if (e[1] === "d") W.b_datum(e[2]);
   else if (e[1] === "h") W.b_halt();
 }
 function notiere(e) { e.unshift(W.b_n()); buch.push(e); gelesen = buch.length; wende(e); }
@@ -494,20 +508,25 @@ function nimm() { Z.e = 0; if (folgt) { folgt = false; abgelehnt = Z.r + "/" + Z
 // ── Zwei Fenster ──────────────────────────────────────────────────────────
 // typstage traegt den Stand vom Pult in den Saal und nicht zurueck; im Saal
 // verhallt diese Nachricht. Das Protokoll reist als Ende und alle Sekunde ganz.
-var gemeldet = "", zaehler = 0;
+var gemeldet = "", blickGemeldet = 0, zaehler = 0;
 function melden() {
+  if (blickNr !== blickGemeldet) {
+    blickGemeldet = blickNr;
+    parent.postMessage({ typstage: 1, spiegel: DATEN.name, stand: { blick: blick, nr: blickNr } }, "*");
+  }
   if (folgt || !Z.r) return;
-  var n = W.b_n(), marke = [Z.r, Z.z, Z.t, n, Z.b, buch.length].join();
+  var n = W.b_n(), marke = [Z.r, Z.z, Z.t, n, Z.b, buch.length, blickNr].join();
   if (marke === gemeldet) return;
   gemeldet = marke;
   var ab = zaehler++ % 30 && Z.z === "lauf" ? Math.max(0, buch.length - 40) : 0;
   parent.postMessage({ typstage: 1, spiegel: DATEN.name,
-    stand: { r: Z.r, s: Z.s, z: Z.z, t: Z.t, n: n, b: Z.b, e: Z.e, ab: ab, buch: buch.slice(ab) } }, "*");
+    stand: { blick: blick, nr: blickNr, r: Z.r, s: Z.s, z: Z.z, t: Z.t, n: n, b: Z.b, e: Z.e, ab: ab, buch: buch.slice(ab) } }, "*");
 }
 // Das Pult wiederholt seinen Stand, auch wenn es ruht. Rechnet der Saal gerade
 // selbst, gilt ihm nur ein neuer Stand als Uebernahme, nicht die Wiederholung.
 var gesehen = "";
 function folge(m) {
+  if (m && m.nr && m.nr !== blickGesehen) { blickGesehen = m.nr; blick = m.blick; schau(); }
   if (!m || !m.r) return;
   var marke = [m.r, m.z, m.t, m.n, m.b, m.ab + m.buch.length].join(), alt = marke === gesehen;
   gesehen = marke;
@@ -668,10 +687,17 @@ function maleFiguren() {
   x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, figurbild.el.width, figurbild.el.height);
   flaeche(x);
   S.figuren.filter(function (f) { return f.sichtbar; }).sort(function (a, b) { return b.ebene - a.ebene; }).forEach(function (f) {
-    kostuem(x, f.von, f.kostuem, f.x, f.y, f.dreh, f.groesse, f.spiegel, f.effekt);
+    kostuem(x, f.von, f.kostuem, f.px == null ? f.x : f.px, f.py == null ? f.y : f.py, f.dreh, f.groesse, f.spiegel, f.effekt);
   });
   var h = DATEN.hintergruende || [];
   if (h.length && S.hintergrund !== altHinter) { altHinter = S.hintergrund; buehne.style.backgroundImage = "url(\"" + h[altHinter] + "\")"; }
+}
+// Wo ein Scratch-Projekt seine Anzeigen hinlegt, aber nie ueber den Rand hinaus.
+var ORTE = DATEN.programm.orte || {};
+function stelle(d, o) {
+  d.classList.add("platz");
+  d.style.left = Math.max(0, Math.min(o.x * E, buehne.clientWidth - d.offsetWidth)) + "px";
+  d.style.top = Math.max(0, Math.min(o.y * E, buehne.clientHeight - d.offsetHeight)) + "px";
 }
 var altHinter = -1, altListen = "", altBlasen = "", altWerte = "", altMarken = "", altStand = "", altFrage = null;
 function male() {
@@ -687,18 +713,25 @@ function male() {
   var marke = JSON.stringify(w);
   if (marke !== altWerte) {
     altWerte = marke; werte.textContent = "";
-    w.forEach(function (v) { var d = neu("div", { text: v.name + " " }, werte); neu("b", v.lage || v.traegt ? { text: v.anzeige, class: v.lage ? "lage" : "traegt" } : { text: v.anzeige }, d); });
+    [].forEach.call(buehne.querySelectorAll(".wert.platz"), function (x) { x.remove(); });
+    w.forEach(function (v) {
+      var o = !v.lage && ORTE[v.name], d = neu("div", { class: "wert" + (o && o.gross ? " gross" : ""), text: o && o.gross ? "" : v.name + " " }, o ? buehne : werte);
+      neu("b", v.lage || v.traegt ? { text: v.anzeige, class: v.lage ? "lage" : "traegt" } : { text: v.anzeige }, d);
+      if (o) stelle(d, o);
+    });
   }
   var l = (S.listen || []).filter(function (l) { return l.da; });
   marke = JSON.stringify(l);
   if (marke !== altListen) {
     altListen = marke; listen.textContent = "";
+    [].forEach.call(buehne.querySelectorAll(".liste.platz"), function (x) { x.remove(); });
     l.forEach(function (l) {
-      var d = neu("div", { class: "liste" }, listen);
+      var o = ORTE[l.name], d = neu("div", { class: "liste" }, o ? buehne : listen);
       neu("span", { text: l.name }, d);
       var t = neu("ol", {}, d);
       l.zeilen.forEach(function (z, i) { var e = neu("li", {}, t); neu("i", { text: String(l.ab + i + (G ? 0 : 1)) }, e); neu("b", { text: z || "\u00a0" }, e); });
       neu("em", { text: wort("Länge ", "length ") + l.laenge }, d);
+      if (o) stelle(d, o);
     });
   }
   if ((S.frage || null) !== altFrage) {
@@ -706,12 +739,13 @@ function male() {
     if (altFrage !== null && document.hasFocus()) feld.focus();
   }
   maleMarken(); maleStand();
+  if (blick === "follow") verfolge();
 }
 function maleBlasen() {
   var l = [];
   S.figuren.forEach(function (f, i) {
     var t = f.blase || (i === 0 && S.frage) || null;
-    if (t && f.sichtbar) l.push([f.von, t, !!f.denkt, f.x, f.y, f.groesse, f.kostuem]);
+    if (t && f.sichtbar) l.push([f.von, t, !!f.denkt, f.px == null ? f.x : f.px, f.py == null ? f.y : f.py, f.groesse, f.kostuem]);
   });
   var marke = JSON.stringify(l);
   if (marke === altBlasen) return;
@@ -746,6 +780,80 @@ function maleMarken() {
   z.forEach(function (n) { var p = paare[n - 1]; if (p) { marken.appendChild(p[0]); marken.appendChild(p[1]); } });
   l.forEach(function (s) { if (paare[s[0] - 1]) durchlauf(s, DATEN.umrisse[s[0] - 1], MASSE[s[0] - 1]); });
 }
+
+// ── Naeher heran ──────────────────────────────────────────────────────────
+// `blick` sagt, was zu sehen ist: nichts fuer alles, zwei Blocknummern, "follow"
+// oder ein Ausschnitt von Hand. `lage` ist, wo die Tafel gerade steht.
+var blick = null, blickNr = 0, blickGesehen = 0, lage = { k: 1, x: 0, y: 0 }, folgtBlock = 0;
+function kasten(n) {
+  var u = DATEN.umrisse[n - 1], m = MASSE[n - 1];
+  return u && [u[0], u[1], u[0] + m[0] * u[2], u[1] + m[1] * u[2]];
+}
+function stelleTafel(k, x, y) {
+  // Hinter dem Rand der Tafel ist nichts zu sehen.
+  var b = NAH.b + 10, h = NAH.h + 10;
+  lage = { k: k, x: Math.min(0, Math.max(b - b * k, x)), y: Math.min(0, Math.max(h - h * k, y)) };
+  tafel.style.transform = k === 1 ? "" : "translate(" + lage.x + "px," + lage.y + "px) scale(" + k + ")";
+  tafel.style.setProperty("--k", k);
+  sicht.classList.toggle("heran", k > 1);
+}
+function mitte(k, a) { stelleTafel(k, (NAH.b + 10) / 2 - (a[0] + a[2]) / 2 * k, (NAH.h + 10) / 2 - (a[1] + a[3]) / 2 * k); }
+function schau() {
+  if (!NAH) return;
+  folgtBlock = 0;
+  if (!blick) return stelleTafel(1, 0, 0);
+  if (blick === "follow") { verfolge(); if (!folgtBlock) stelleTafel(1, 0, 0); return; }
+  if (blick.k) return stelleTafel(blick.k, blick.x, blick.y);
+  var r = null;
+  for (var n = blick[0]; n <= blick[1]; n++) {
+    var a = kasten(n);
+    if (a) r = r ? [Math.min(r[0], a[0]), Math.min(r[1], a[1]), Math.max(r[2], a[2]), Math.max(r[3], a[3])] : a;
+  }
+  if (!r) return stelleTafel(1, 0, 0);
+  mitte(Math.max(1, Math.min(NAH.k * 1.25, NAH.b / (r[2] - r[0] + 12), NAH.h / (r[3] - r[1] + 12))), r);
+}
+// Beim laufenden Block bleiben, aber erst weiterruecken, wenn er dem Rand nahe kommt.
+function verfolge() {
+  var n = S && (Z.z === "lauf" && Z.t !== "full" || Z.z === "pause") && S.schritt;
+  if (!n || n === folgtBlock) return;
+  var a = kasten(n), k = Math.max(1, NAH.k);
+  if (!a) return;
+  a[3] = Math.min(a[3], a[1] + 48 * DATEN.umrisse[n - 1][2]);
+  var h = NAH.h, o = a[1] * lage.k + lage.y, u = a[3] * lage.k + lage.y, l = a[0] * lage.k + lage.x;
+  if (!folgtBlock || lage.k !== k || o < h * .1 || u > h * .85 || l < 0 || l > NAH.b * .7) {
+    stelleTafel(k, 14 - a[0] * k, h / 2 - (a[1] + a[3]) / 2 * k);
+  }
+  folgtBlock = n;
+}
+function vonHand(b) { blick = b; blickNr++; schau(); }
+if (NAH) {
+  var zug = null;
+  sicht.addEventListener("pointerdown", function (e) {
+    if (e.button) return;
+    zug = { x: e.clientX, y: e.clientY, l: lage, weit: false };
+    try { sicht.setPointerCapture(e.pointerId); } catch (x) {}
+  });
+  sicht.addEventListener("pointermove", function (e) {
+    if (!zug) return;
+    var dx = e.clientX - zug.x, dy = e.clientY - zug.y;
+    if (!zug.weit && Math.abs(dx) + Math.abs(dy) < 6) return;
+    zug.weit = true;
+    if (lage.k === 1) return;
+    sicht.classList.add("zieht");
+    vonHand({ k: zug.l.k, x: zug.l.x + dx, y: zug.l.y + dy });
+  });
+  sicht.addEventListener("pointercancel", function () { zug = null; sicht.classList.remove("zieht"); });
+  sicht.addEventListener("pointerup", function (e) {
+    var z = zug; zug = null; sicht.classList.remove("zieht");
+    if (!z || z.weit) return;
+    if (lage.k > 1) return vonHand(null);
+    if (NAH.k < 1.1) return;
+    var r = sicht.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    vonHand({ k: NAH.k, x: (NAH.b + 10) / 2 - x * NAH.k, y: (NAH.h + 10) / 2 - y * NAH.k });
+  });
+  if (NAH.k < 1.1) sicht.classList.add("gross");
+}
+
 // Im Fuss einer Schleife steht, der wievielte Durchlauf es ist.
 function durchlauf(s, u, m) {
   var g = document.createElementNS(NS, "g"), r = document.createElementNS(NS, "rect"), t = document.createElementNS(NS, "text");
@@ -764,7 +872,7 @@ function rund(z) { return String(Math.round(z * 10) / 10).replace(".", DE ? "," 
 function maleStand() {
   var spielt = Z.z === "lauf" && DATEN.tasten.length > 0 && !folgt, da = document.hasFocus();
   var t = S.meldung ? wort("Ein Block ruft sich endlos selbst auf.", "A block calls itself forever.")
-    : zu && (Z.z === "bereit" || spielt) ? wort("Zum Bedienen Taste M (Zeiger)", "Press M (pointer) to operate")
+    : zu && (Z.z === "bereit" || spielt && !da || DATEN.maus && Z.z === "lauf" && !folgt) ? wort("Zum Bedienen Taste M (Zeiger)", "Press M (pointer) to operate")
     : spielt && !da && !G ? wort("Zum Steuern hier klicken", "Click here to take control") : "";
   var marke = [t, Z.z, Z.t, spielt && da, pfad.length > 0].join("|");
   if (marke === altStand) return;
@@ -847,6 +955,7 @@ function auftrag(a) {
   else if (a.tu === "pause") { if (Z.z === "lauf") Z.z = "pause"; }
   else if (a.tu === "resume") weiter();
   else if (a.tu === "step") einzeln();
+  else if (a.tu === "blick") { blick = NAH ? NAH.blicke[a.nr] : null; schau(); }
 }
 addEventListener("message", function (e) {
   var d = e.data;
@@ -859,7 +968,7 @@ addEventListener("message", function (e) {
   if (d.jobs) {
     var erst = !gehoert;
     gehoert = true;
-    if (d.reset) { bereit(); gesehen = ""; }
+    if (d.reset) { bereit(); gesehen = ""; blick = null; schau(); }
     d.jobs.forEach(auftrag);
     if (erst) Z.e = 1;
   }
@@ -876,7 +985,7 @@ lade().then(function () {
   feinheit(skala);
   requestAnimationFrame(takt);
   // Fuer Pruefungen von aussen.
-  window.buehne = { get stand() { return S; }, get klang() { return K && K.bei == null ? note(performance.now() - K.ab) : null; }, get lauf() { return { r: Z.r, s: Z.s, z: Z.z, t: Z.t, n: W.b_n(), folgt: folgt, buch: buch }; } };
+  window.buehne = { get stand() { return S; }, get klang() { return K && K.bei == null ? note(performance.now() - K.ab) : null; }, get lauf() { return { lage: lage, r: Z.r, s: Z.s, z: Z.z, t: Z.t, n: W.b_n(), folgt: folgt, buch: buch }; } };
   melde(0);
 }, function (e) { hinweis.hidden = false; hinweis.textContent = wort("Die Bühne konnte nicht starten: ", "The stage could not start: ") + e.message; });
 })();

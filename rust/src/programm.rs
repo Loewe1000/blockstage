@@ -3,6 +3,7 @@
 //! Nichts: Das ist die halbe Aufgabe dieser Datei.
 
 use crate::json::J;
+use crate::punkte::Maske;
 
 #[path = "makecode.rs"]
 mod makecode;
@@ -26,6 +27,8 @@ pub enum Rechne { Plus, Minus, Mal, Durch, Mod, Zufall, Verbinde, Zeichen, Hoch,
 pub enum Vergleich { Kleiner, Gleich, Groesser, Enthaelt }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Fkt { Betrag, Ab, Auf, Wurzel, Sin, Cos, Tan, Asin, Acos, Atan, Ln, Log, ExpE, Exp10, Runde }
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Kalender { Jahr, Monat, Tag, Wochentag, Stunde, Minute, Sekunde, Seit2000 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Eigen { X, Y, Richtung, Groesse, KostuemNr, KostuemName }
 
@@ -52,6 +55,12 @@ pub enum Aus {
     BeruehrtRand,
     BeruehrtMaus,
     BeruehrtFigur(usize),
+    BeruehrtFarbe(Box<Aus>),
+    /// Beruehrt diese Farbe an mir jene?
+    FarbeBeruehrt(Box<Aus>, Box<Aus>),
+    /// Variable einer anderen Figur.
+    FremdVar(usize, usize),
+    Kalender(Kalender),
     AbstandMaus,
     AbstandFigur(usize),
     // Calliope
@@ -68,6 +77,8 @@ pub enum Aus {
     /// Dasselbe, und das Element ist danach weg.
     Nimm(usize, Box<Aus>),
     Position(usize, Box<Aus>),
+    /// Dasselbe von hinten gesucht.
+    Letzte(usize, Box<Aus>),
     Lang(usize),
     Hat(usize, Box<Aus>),
     Ganz(usize),
@@ -143,6 +154,10 @@ pub enum Tu {
     Fuege(usize, Aus, Aus),
     Ersetze(usize, Aus, Aus),
     Kehre(usize),
+    /// Element, wie oft.
+    Fuelle(usize, Aus, Aus),
+    /// Wohin, woher.
+    Kopiere(usize, usize),
     ListeZeigen(usize, bool),
     /// Aus der innersten Schleife hinaus. Hat sie einen Zaehler?
     Raus(bool, usize),
@@ -211,11 +226,29 @@ pub enum Kopf {
     /// Ein Klon entsteht.
     Klon,
     Hintergrund(usize),
+    /// Klick auf eine Stelle ohne Figur.
+    Grund,
+    /// Die Stoppuhr steigt ueber so viele Sekunden.
+    Uhr(f64),
 }
 
 pub struct Skript { pub figur: usize, pub kopf: Kopf, pub start: usize }
 
-pub struct Kostuem { pub name: String, pub b: f64, pub h: f64, pub rund: bool }
+pub struct Kostuem {
+    pub name: String,
+    pub b: f64,
+    pub h: f64,
+    pub rund: bool,
+    /// Bildmitte vom Drehpunkt aus.
+    pub mx: f64,
+    pub my: f64,
+    pub maske: Option<Maske>,
+    /// Am Rand zaehlt das Bemalte und nicht das ganze Bild.
+    pub genau: bool,
+}
+
+/// Ab dieser Nummer gehoeren Bloecke zu Skripten, die laufen, aber nicht dastehen.
+pub const VERDECKT: u32 = 1 << 20;
 
 pub struct FigurDef {
     pub x: f64,
@@ -224,6 +257,11 @@ pub struct FigurDef {
     pub groesse: f64,
     pub sichtbar: bool,
     pub dreh: Dreh,
+    pub kostuem: usize,
+    /// Groesser ist weiter vorn.
+    pub ebene: f64,
+    /// Womit ihre eigenen Variablen beginnen, wenn anders als die der uebrigen.
+    pub werte: Vec<(usize, Wert)>,
     pub kostueme: Vec<Kostuem>,
 }
 
@@ -240,6 +278,13 @@ pub struct Programm {
     pub eigen: Vec<bool>,
     pub listen: Vec<(String, Vec<Wert>, bool)>,
     pub hintergruende: Vec<String>,
+    pub gruende: Vec<Option<Maske>>,
+    pub hintergrund: usize,
+    /// Fragt nach Farben, nach Beruehrungen mit Figuren.
+    pub farbe: bool,
+    pub beruehrt: bool,
+    /// Wessen eigenen Wert die Anzeige einer Variablen meint.
+    pub anzeige_von: Vec<usize>,
     pub nachrichten: Vec<String>,
     pub fehler: Vec<Fehler>,
     pub tasten: Vec<String>,
@@ -290,6 +335,8 @@ struct Bauer<'a> {
     p: Programm,
     figur: usize,
     namen: Vec<String>,
+    /// Die Buehne, wenn sie eigene Skripte hat.
+    buehne: Option<usize>,
     procs: Vec<Proz>,
     params: Vec<String>,
     gesetzt: Vec<bool>,
@@ -302,6 +349,7 @@ struct Bauer<'a> {
     gezaehlt: u32,
     /// Variablen, die von selbst nicht angezeigt werden.
     stumm: Vec<usize>,
+    stumme_listen: Vec<usize>,
     /// Offene Schleifen: Zaehler?, Abbrueche, Fortsetzungen.
     offen: Vec<(bool, Vec<usize>, Vec<usize>)>,
 }
@@ -349,6 +397,8 @@ pub fn als_text(b: &J) -> String {
     w.join(" ")
 }
 
+/// Was nur zu hoeren waere, darf ein Projekt weglassen, ohne dass sich sonst etwas aendert.
+fn fehlt(id: &str) -> &'static str { if id.starts_with("SOUND_") || id == "SENSING_SETDRAGMODE" { "klang" } else { "fehlt" } }
 fn eingaben(b: &J) -> Vec<&J> {
     b.get("parts").liste().iter().filter(|t| t.get("kind").str() == "input").collect()
 }
@@ -432,7 +482,7 @@ impl Bauer<'_> {
     }
     fn figur_namens(&mut self, name: &str) -> Option<usize> {
         let k = klein(name);
-        let i = self.namen.iter().position(|n| klein(n) == k);
+        let i = self.namen.iter().position(|n| klein(n) == k).or_else(|| if k == "bühne" || k == "stage" { self.buehne } else { None });
         if i.is_none() && !name.is_empty() { self.klage("figur", name.into()); }
         i
     }
@@ -522,6 +572,10 @@ impl Bauer<'_> {
                     "größe" | "size" => Eigen::Groesse,
                     "kostüm nr." | "costume #" => Eigen::KostuemNr,
                     "kostümname" | "costume name" => Eigen::KostuemName,
+                    x if matches!(klein(&f).as_str(), "bühne" | "stage") && (x.starts_with("bühnenbild") || x.starts_with("backdrop")) =>
+                        return if x.ends_with("name") { Aus::HintergrundName } else { Aus::HintergrundNr },
+                    // Sonst ist es eine Variable jener Figur.
+                    _ if self.p.variablen.iter().any(|v| v.0 == w) => { let v = self.var(&w); return Aus::FremdVar(v, self.figur_namens(&f).unwrap_or(0)) }
                     _ => { self.klage("auswahl", w); Eigen::X }
                 };
                 Aus::Fremd(was, self.figur_namens(&f).unwrap_or(0))
@@ -548,9 +602,27 @@ impl Bauer<'_> {
                 match klein(&w).as_str() {
                     "rand" | "edge" => Aus::BeruehrtRand,
                     "mauszeiger" | "mouse-pointer" => { self.p.maus = true; Aus::BeruehrtMaus }
-                    _ => Aus::BeruehrtFigur(self.figur_namens(&w).unwrap_or(0)),
+                    _ => { self.p.beruehrt = true; Aus::BeruehrtFigur(self.figur_namens(&w).unwrap_or(0)) }
                 }
             }
+            "SENSING_TOUCHINGCOLOR" => { self.p.farbe = true; Aus::BeruehrtFarbe(a!(0)) }
+            "SENSING_COLORISTOUCHINGCOLOR" => { self.p.farbe = true; Aus::FarbeBeruehrt(a!(0), a!(1)) }
+            "SENSING_DAYSSINCE2000" => Aus::Kalender(Kalender::Seit2000),
+            "SENSING_CURRENT" => {
+                let w = self.wahl(e.first());
+                Aus::Kalender(match klein(&w).as_str() {
+                    "jahr" | "year" => Kalender::Jahr,
+                    "monat" | "month" => Kalender::Monat,
+                    "datum" | "tag" | "date" => Kalender::Tag,
+                    "wochentag" | "day of week" => Kalender::Wochentag,
+                    "stunde" | "hour" => Kalender::Stunde,
+                    "minute" => Kalender::Minute,
+                    "sekunde" | "second" => Kalender::Sekunde,
+                    _ => { self.klage("auswahl", w); Kalender::Jahr }
+                })
+            }
+            // Wer nicht angemeldet ist, hat auch in Scratch keinen Namen.
+            "SENSING_USERNAME" => fest_text(""),
             "SENSING_DISTANCETO" => {
                 let w = self.wahl(e.first());
                 match klein(&w).as_str() {
@@ -571,7 +643,7 @@ impl Bauer<'_> {
             "unrecognized" if e.is_empty() && !worte(b).is_empty()
                 && (b.get("category").str() == "variables" || self.params.contains(&worte(b))) => self.name(&worte(b)),
             "unrecognized" => { self.klage("unbekannt", als_text(b)); fest_text("") }
-            _ => { self.klage("fehlt", als_text(b)); fest_text("") }
+            _ => { self.klage(fehlt(id), als_text(b)); fest_text("") }
         }
     }
 
@@ -626,9 +698,12 @@ impl Bauer<'_> {
         if self.p.jwinf { return self.jw_anweisung(b); }
         if self.p.geraet { return self.mc_anweisung(b); }
         self.zeile = b.get("line").zahl(0.0) as u32;
-        let e = eingaben(b);
-        macro_rules! a { ($i:expr) => { self.eingabe(e.get($i)) } }
+        let mut e = eingaben(b);
         let id = b.get("id").str();
+        // Manche Sprachen nennen erst den Wert und dann, wovon.
+        if matches!(id, "DATA_SETVARIABLETO" | "DATA_CHANGEVARIABLEBY" | "LOOKS_CHANGEEFFECTBY" | "LOOKS_SETEFFECTTO" | "pen.changeColorParam" | "pen.setColorParam")
+            && e.len() == 2 && e[0].get("shape").str() != "dropdown" && e[1].get("shape").str() == "dropdown" { e.swap(0, 1); }
+        macro_rules! a { ($i:expr) => { self.eingabe(e.get($i)) } }
         let tu = match id {
             "MOTION_MOVESTEPS" => Tu::Gehe(a!(0)),
             "MOTION_TURNRIGHT" => Tu::Drehe(a!(0), 1.0),
@@ -800,7 +875,7 @@ impl Bauer<'_> {
                     None => { self.klage("unbekannt", als_text(b)); return; }
                 }
             }
-            _ => { self.klage("fehlt", als_text(b)); return; }
+            _ => { self.klage(fehlt(id), als_text(b)); return; }
         };
         self.op(tu);
     }
@@ -874,6 +949,13 @@ impl Bauer<'_> {
                     }
                 }
                 "EVENT_WHENTHISSPRITECLICKED" => { self.p.maus = true; Some(Kopf::Klick) }
+                "EVENT_WHENSTAGECLICKED" => { self.p.maus = true; Some(Kopf::Grund) }
+                "EVENT_WHENGREATERTHAN" if matches!(klein(&e.first().map(|e| e.get("value").str()).unwrap_or_default().to_string()).as_str(), "stoppuhr" | "timer") => {
+                    match self.eingabe(e.get(1)) {
+                        Aus::Fest(w) => Some(Kopf::Uhr(w.zahl())),
+                        _ => { self.klage("fehlt", als_text(kopf)); None }
+                    }
+                }
                 "EVENT_WHENBROADCASTRECEIVED" => {
                     let w = self.wahl(e.first());
                     Some(Kopf::Nachricht(self.nachricht(&w)))
@@ -918,12 +1000,22 @@ pub fn wert(j: &J) -> Wert {
     }
 }
 
+/// Die Bloecke eines Skripts, das nicht zu sehen ist, anders zaehlen.
+fn verdecke(b: &mut J) {
+    match b {
+        J::Objekt(o) => for (n, w) in o { match w { J::Zahl(z) if n == "line" => *z += VERDECKT as f64, w => verdecke(w) } },
+        J::Liste(l) => l.iter_mut().for_each(verdecke),
+        _ => {}
+    }
+}
+
 pub fn baue(q: &J) -> Programm {
     let figuren = q.get("figuren").liste();
     let mut b = Bauer {
         p: Programm::default(), figur: 0,
+        buehne: figuren.iter().position(|f| f.get("buehne").bool(false)),
         namen: figuren.iter().map(|f| f.get("name").str().to_string()).collect(),
-        procs: vec![], params: vec![], gesetzt: vec![], gelesen: vec![], zeile: 0, quelle: q, gezaehlt: 0, stumm: vec![], offen: vec![],
+        procs: vec![], params: vec![], gesetzt: vec![], gelesen: vec![], zeile: 0, quelle: q, gezaehlt: 0, stumm: vec![], stumme_listen: vec![], offen: vec![],
         befehle: q.get("befehle").objekt().iter().map(|(k, v)| (klein(k).split_whitespace().collect::<Vec<_>>().join(" "), v.str().into())).collect(),
     };
     b.p.jwinf = q.get("jwinf").bool(false);
@@ -944,23 +1036,35 @@ pub fn baue(q: &J) -> Programm {
             groesse: f.get("groesse").zahl(100.0),
             sichtbar: f.get("sichtbar").bool(true),
             dreh: match f.get("dreh").str() { "links-rechts" => Dreh::LinksRechts, "fest" => Dreh::Fest, _ => Dreh::Rundum },
+            kostuem: f.get("kostuem").zahl(0.0) as usize,
+            ebene: f.get("ebene").zahl(0.0),
+            werte: vec![],
             kostueme: f.get("kostueme").liste().iter().map(|k| Kostuem {
                 name: k.get("name").str().into(), b: k.get("b").zahl(40.0), h: k.get("h").zahl(40.0),
-                rund: k.get("rund").bool(false),
+                rund: k.get("rund").bool(false), genau: k.get("genau").bool(false),
+                mx: k.get("mx").zahl(0.0), my: k.get("my").zahl(0.0),
+                maske: Maske::lies(k.get("maske").str(), q.get("farbig").bool(false)),
             }).collect(),
         });
     }
     b.p.hintergruende = q.get("hintergruende").liste().iter().map(|h| h.str().into()).collect();
+    b.p.gruende = q.get("gruende").liste().iter().map(|h| Maske::lies(h.str(), true)).collect();
+    b.p.hintergrund = (q.get("hintergrund").zahl(0.0) as usize).min(b.p.hintergruende.len().saturating_sub(1));
     for (n, w) in b.quelle.get("variablen").objekt() {
         if let J::Liste(l) = w { b.p.listen.push((n.clone(), l.iter().map(wert).collect(), false)); continue; }
         let i = b.var(n);
         b.gesetzt[i] = true;
         b.p.variablen[i].1 = wert(w);
     }
-    if !b.p.nepo { for f in figuren { for x in f.get("baum").liste() { b.finde_listen(x); } } }
+    if !b.p.nepo { for f in figuren { for x in f.get("baum").liste().iter().chain(f.get("rest").liste()) { b.finde_listen(x); } } }
     for (i, f) in figuren.iter().enumerate() {
         b.figur = i;
-        if b.p.jwinf { b.jw_programm(f.get("baum").liste()) } else if b.p.nepo { b.np_programm(f.get("baum").liste()) } else if b.p.geraet { b.mc_programm(f.get("baum").liste()) } else { b.figur(f.get("baum").liste()) }
+        if b.p.jwinf { b.jw_programm(f.get("baum").liste()) } else if b.p.nepo { b.np_programm(f.get("baum").liste()) } else if b.p.geraet { b.mc_programm(f.get("baum").liste()) } else {
+            let mut baum = f.get("baum").liste().to_vec();
+            for x in f.get("rest").liste() { let mut x = x.clone(); verdecke(&mut x); baum.push(x); }
+            b.figur(&baum)
+        }
+        for (n, w) in f.get("werte").objekt() { let v = b.var(n); b.gesetzt[v] = true; b.p.figuren[i].werte.push((v, wert(w))); }
     }
     // Eine Variable, die niemand setzt, ist meist ein vertippter Block: Blockst
     // liest jeden unbekannten runden Block als Variablennamen.
@@ -978,8 +1082,9 @@ pub fn baue(q: &J) -> Programm {
     for (i, v) in b.p.variablen.iter_mut().enumerate() {
         v.2 = if anzeige.ist_null() { b.gesetzt[i] && !b.stumm.contains(&i) } else { anzeige.liste().iter().any(|a| a.str() == v.0) };
     }
-    for l in b.p.listen.iter_mut() { l.2 = anzeige.ist_null() || anzeige.liste().iter().any(|a| a.str() == l.0); }
+    for (i, l) in b.p.listen.iter_mut().enumerate() { l.2 = anzeige.ist_null() && !b.stumme_listen.contains(&i) || anzeige.liste().iter().any(|a| a.str() == l.0); }
     b.p.eigen = b.p.variablen.iter().map(|v| q.get("eigen").liste().iter().any(|e| e.str() == v.0)).collect();
+    b.p.anzeige_von = b.p.variablen.iter().map(|v| q.get("anzeigevon").get(&v.0).zahl(0.0) as usize).collect();
     for e in q.get("eigen").liste() {
         if !b.p.variablen.iter().any(|v| v.0 == e.str()) { (b.figur, b.zeile) = (0, 0); b.klage("eigen", e.str().into()); }
     }

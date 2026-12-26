@@ -1,13 +1,22 @@
 html,body{overflow:hidden}
 body{position:absolute;inset:0;user-select:none;-webkit-user-select:none}
+#sicht,#tafel{position:absolute;inset:0}
+#sicht.nah{overflow:hidden;right:auto;bottom:auto;cursor:zoom-in;touch-action:none}
+#sicht.gross{cursor:default}
+#sicht.heran{cursor:zoom-out}
+#sicht.zieht{cursor:grabbing}
+#tafel{transform-origin:0 0;transition:transform .6s cubic-bezier(.4,0,.2,1)}
+#sicht.zieht #tafel{transition:none}
+@media (prefers-reduced-motion:reduce){#tafel{transition:none}}
+#tafel img{position:absolute;display:block;pointer-events:none}
 #marken{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
 #marken path{fill:none;stroke-linejoin:round}
-#marken .unten{stroke:#1c2530;stroke-width:5.5px}
-#marken .oben{stroke:#ffe34d;stroke-width:3px}
+#marken .unten{stroke:#1c2530;stroke-width:calc(5.5px/var(--k,1))}
+#marken .oben{stroke:#ffe34d;stroke-width:calc(3px/var(--k,1))}
 #marken rect{fill:var(--marke)}
 #marken text{fill:#fff;font:600 13.5px "Helvetica Neue",Helvetica,Arial,sans-serif;font-variant-numeric:tabular-nums}
-#marken .unten.aussen{stroke-width:8px}
-#marken .oben.aussen{stroke-width:5px}
+#marken .unten.aussen{stroke-width:calc(8px/var(--k,1))}
+#marken .oben.aussen{stroke-width:calc(5px/var(--k,1))}
 #marken path{vector-effect:non-scaling-stroke}
 #buehne{position:absolute;background:#fff center/cover no-repeat;border:1px solid #9aa1a9;border-radius:3px;overflow:hidden;
   color:#2b3440;line-height:1.25;box-sizing:border-box}
@@ -25,12 +34,17 @@ body{position:absolute;inset:0;user-select:none;-webkit-user-select:none}
 .liste ol{list-style:none;margin:.15em 0;padding:0;display:grid;gap:.12em}
 .liste li{display:flex;gap:.35em;align-items:center}
 .liste i{font-style:normal;font-size:.8em;color:#5b6672;min-width:1.1em;text-align:right;font-variant-numeric:tabular-nums}
-#anzeigen .liste b{flex:1;background:var(--liste);color:#fff;border-radius:3px;padding:.02em .4em;max-width:9em;overflow:hidden;
+.liste b{flex:1;background:var(--liste);color:#fff;border-radius:3px;padding:.02em .4em;max-width:9em;overflow:hidden;
   white-space:nowrap;text-overflow:ellipsis;font-weight:600}
-#werte div{display:flex;align-items:center;gap:.45em;background:#f5f5f5;border:1px solid #c0c4c9;border-radius:3px;padding:.2em .4em}
-#werte b{background:var(--wert);color:#fff;border-radius:3px;padding:.05em .45em;min-width:1.6em;text-align:center;
+.wert{display:flex;align-items:center;gap:.45em;background:#f5f5f5;border:1px solid #c0c4c9;border-radius:3px;padding:.2em .4em}
+.wert b{background:var(--wert);color:#fff;border-radius:3px;padding:.05em .45em;min-width:1.6em;text-align:center;
   font-variant-numeric:tabular-nums}
-#werte b.lage{background:#4c97ff}
+.platz{z-index:2;position:absolute;width:max-content;font-size:.75em}
+.wert.platz{gap:.83em;padding:.25em .67em;font-weight:bold;color:#575e75;background:#e6f0ff;border-color:#cad1d9;border-radius:4px}
+.wert.platz b{min-width:3.33em;box-sizing:border-box;padding:.1em .17em;border-radius:.33em}
+.wert.gross{padding:0;border:0;background:none}
+.wert.gross b{font-size:1.333em;min-width:3em;padding:.2em .3em}
+.wert b.lage{background:#4c97ff}
 #buehne.steuert{border-color:#2b3440;box-shadow:0 0 0 1px #2b3440}
 #hinweis{position:absolute;left:50%;bottom:5%;transform:translateX(-50%);max-width:90%;padding:.4em .8em;border-radius:3px;
   background:#2b3440;color:#fff;pointer-events:none}
@@ -52,7 +66,7 @@ body{position:absolute;inset:0;user-select:none;-webkit-user-select:none}
 #leiste #tempo button{height:28px;min-width:0;border:0;border-radius:0;padding:0;width:34px;color:#56616d}
 #leiste #tempo button[aria-pressed=true]{background:#3d4a5c;color:#fff}
 #tempo.eng button[aria-pressed=false]{display:none}
-#werte b.traegt{background:#2f7de0}
+.wert b.traegt{background:#2f7de0}
 .gitter #werte{z-index:2;grid-auto-flow:column}
 .gitter #buehne>svg{position:absolute;inset:0;width:100%;height:100%}
 .gitter #buehne>svg>g>g:not(:first-child),.gitter #buehne>svg>g>g:nth-child(2)>g{transition:transform .22s ease-in-out}

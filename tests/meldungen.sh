@@ -33,7 +33,6 @@ scratch=scratch-still
 gfall() { scratch=calliope-still; fall "$@"; scratch=scratch-still; }
 gfall '»hüpfe« ist kein MakeCode-Block' '' 'hüpfe'
 gfall 'dieser Calliope kann es nicht' '' 'Nachricht [los] über Funk senden'
-gfall 'im »ansonsten« ein neues »wenn« beginnen' '' 'wenn <wahr> dann\nansonsten wenn <wahr> dann\nende'
 gfall '»abbrechen« gehört in eine Schleife' '' 'dauerhaft\nabbrechen\nende'
 gfall 'Ein Symbol »Hrz« gibt es nicht' '' 'zeige Symbol [Hrz v]'
 gfall 'braucht 25 Zeichen' '' 'zeige LEDs [#.#]'
@@ -57,7 +56,7 @@ fall 'gehört dem Roboter' '' 'gehe nach oben'
 fall '»weg« wird gelesen, aber nirgends gesetzt' '' 'gehe (weg) Schritte'
 scratch=roberta-still
 fall 'wird gelesen, aber nirgends angelegt' '' 'Start\nerhöhe P um 1'
-fall 'aber dieser Calliope kann es nicht' '' 'Start\nZeige Text (Länge von P)'
+fall 'muss an der Stelle der Liste eine Listenvariable stecken' '' 'Start\nZeige Text (Länge von P)'
 wait
 for i in $(seq "$n"); do [ ! -s "$T/$i.fehler" ] || schlecht=$((schlecht + 1)); done
 echo "Meldungen: $((n - schlecht)) von $n bestanden"

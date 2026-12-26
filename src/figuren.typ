@@ -6,6 +6,12 @@
     + "\" viewBox=\"0 0 " + str(b) + " " + str(h) + "\">" + inhalt + "</svg>"
 )
 
+/// Um was fuer ein Bild es sich handelt, sagen seine ersten Bytes.
+#let art-von(daten) = {
+  let kopf = array(daten.slice(0, calc.min(12, daten.len())))
+  if kopf.slice(0, 2) == (0x89, 0x50) { "png" } else if kopf.slice(0, 2) == (0xff, 0xd8) { "jpg" } else if kopf.slice(0, 3) == (0x47, 0x49, 0x46) { "gif" } else if kopf.slice(0, 4) == (0x52, 0x49, 0x46, 0x46) { "webp" } else { "svg" }
+}
+
 /// A costume: a picture, its width in stage units, and its shape for touching.
 ///
 /// `source` is what `read` returns: the text of an SVG, or the bytes of a PNG,
@@ -20,9 +26,7 @@
       + "for a built-in one, pass `costumes." + source + "` or just its name to `figure`.")
   }
   let daten = if type(source) == str { bytes(source) } else { source }
-  let kopf = array(daten.slice(0, calc.min(12, daten.len())))
-  let art = if kopf.slice(0, 2) == (0x89, 0x50) { "png" } else if kopf.slice(0, 2) == (0xff, 0xd8) { "jpg" } else if kopf.slice(0, 3) == (0x47, 0x49, 0x46) { "gif" } else if kopf.slice(0, 4) == (0x52, 0x49, 0x46, 0x46) { "webp" } else { "svg" }
-  (daten: daten, art: art, breite: width, rund: round, name: name)
+  (daten: daten, art: art-von(daten), breite: width, rund: round, name: name)
 }
 
 /// The built-in costumes: `arrow`, `beetle`, `beetle2`, `ball`, `paddle`, `box`,

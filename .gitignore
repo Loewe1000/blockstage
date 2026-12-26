@@ -1,3 +1,4 @@
 rust/target/
 build/
 .DS_Store
+rust-bilder/target/

@@ -3,6 +3,7 @@
 
 #import "@preview/blockst:0.4.1": blockly-parse, makecode-parse, nepo-parse, scratch-parse
 #import "figuren.typ": actor, hintergruende-lesen
+#import "projekt.typ": bilder, projekt
 
 #let maschine = plugin("../assets/maschine.wasm")
 #let base64(b) = str(maschine.als_base64(b))
@@ -20,19 +21,37 @@
   (b: k.breite, h: m.height / 1pt)
 }
 
+/// Fragt das Programm nach Farben oder Beruehrungen, reisen die Bildpunkte mit.
+#let mit-punkten(last, figuren, grund) = {
+  let r = json(maschine.pruefen(bytes(json.encode(last))))
+  let maske(k) = base64(bilder.maske(k.daten, bytes(if r.farbe { "farbe" } else { "" })))
+  last.figuren = last.figuren.zip(figuren).map(((l, f)) => l + (kostueme: l.kostueme.zip(f.kostueme).map(((l, k)) => {
+    l + if r.farbe or k.at("genau", default: false) or r.beruehrt and not k.rund { (maske: maske(k)) }
+  })))
+  last + if r.farbe { (farbig: true, gruende: grund.map(maske)) }
+}
+
 /// Die Eingabe der Maschine. Braucht einen Kontext, der Bilder wegen.
-#let nutzlast(figuren, language, variables, monitors, backdrops: (), local: ()) = (
+/// `mehr`: was nur ein Scratch-Projekt mitbringt.
+#let nutzlast(figuren, language, variables, monitors, backdrops: (), local: (), mehr: (:)) = mit-punkten((
   art: "scratch",
   hintergruende: backdrops.map(b => b.name),
   eigen: if type(local) == str { (local,) } else { local },
   figuren: figuren.map(f => (
     name: f.name, x: f.x, y: f.y, richtung: f.richtung, groesse: f.groesse, sichtbar: f.sichtbar, dreh: f.dreh,
     baum: if f.code == none { () } else { scratch-parse(quelltext(f.code), language: language) },
-    kostueme: f.kostueme.map(k => (name: k.name, rund: k.rund) + mass(k)),
-  )),
+    kostueme: f.kostueme.map(k => (name: k.name, rund: k.rund) + mass(k) + for n in ("mx", "my", "genau") { if n in k { ((n): k.at(n)) } }),
+  ) + if "rest" in f {
+    (rest: scratch-parse(f.rest, language: language), buehne: f.buehne, kostuem: f.kostuem, ebene: f.ebene, werte: f.werte)
+  }),
   variablen: variables,
   anzeige: if monitors == auto { none } else if monitors == none { () } else { monitors },
-)
+) + mehr, figuren, backdrops)
+
+/// Dasselbe fuer ein Projekt, wie `projekt` es liest.
+#let projekt-nutzlast(p, language, variables, monitors) = nutzlast(p.figuren, language, p.variablen + variables,
+  if monitors == auto { p.anzeige } else { monitors }, backdrops: p.hintergruende, local: p.eigen,
+  mehr: (hintergrund: p.hintergrund, anzeigevon: p.von, orte: p.orte))
 
 /// Was die Fuehler anzeigen, wenn niemand sie verstellt, und ihr Bereich.
 #let FUEHLER = (temperature: (21, -5, 50), light: (128, 0, 255), sound: (0, 0, 255), x: (0, -1023, 1023), y: (0, -1023, 1023), z: (-1023, -1023, 1023), compass: (0, 0, 359))
@@ -120,8 +139,10 @@
   de: (
     kopf: "Dieses Programm kann die Bühne nicht ausführen.",
     block: (nr, figur) => "Block " + str(nr) + (if figur != none { " von »" + figur + "«" }),
+    verdeckt: " in den nicht gezeigten Skripten",
     unbekannt: t => "»" + t + "« ist kein Scratch-Block. Vertippt? Einen eigenen Block vorher mit »Definiere …« anlegen.",
-    fehlt: t => "»" + t + "« kennt Scratch, aber diese Bühne kann es nicht (nicht dabei: Klänge, Musik, Farben berühren).",
+    fehlt: t => "»" + t + "« kennt Scratch, aber diese Bühne kann es nicht (nicht dabei: Klänge, Musik, Video, Ziehen mit der Maus).",
+    klang: t => "»" + t + "« kennt Scratch, aber diese Bühne kann es nicht (nicht dabei: Klänge, Musik, Video, Ziehen mit der Maus).",
     variable: t => "»" + t + "« wird gelesen, aber nirgends gesetzt. Entweder ist ein Block vertippt, oder es fehlt »setze [" + t + " v] auf (0)« oder `variables: (\"" + t + "\": 0)`.",
     ende: t => "»" + t + "« schließt nichts. Ist der Anfang der Schleife vertippt?",
     taste: t => "Die Taste »" + t + "« gibt es nicht. Es gehen Leertaste, Pfeil nach oben, unten, links, rechts, Eingabe, beliebige und einzelne Zeichen.",
@@ -140,8 +161,10 @@
   en: (
     kopf: "The stage cannot run this program.",
     block: (nr, figur) => "Block " + str(nr) + (if figur != none { " of \"" + figur + "\"" }),
+    verdeckt: " in the scripts not shown",
     unbekannt: t => "\"" + t + "\" is not a Scratch block. A typo? A custom block needs a \"define …\" first.",
-    fehlt: t => "\"" + t + "\" is a Scratch block, but this stage cannot run it (not included: sounds, music, touching colors).",
+    fehlt: t => "\"" + t + "\" is a Scratch block, but this stage cannot run it (not included: sounds, music, video, dragging).",
+    klang: t => "\"" + t + "\" is a Scratch block, but this stage cannot run it (not included: sounds, music, video, dragging).",
     variable: t => "\"" + t + "\" is read but never set. Either a block is misspelled, or `set [" + t + " v] to (0)` or `variables: (\"" + t + "\": 0)` is missing.",
     ende: t => "\"" + t + "\" closes nothing. Is the start of the loop misspelled?",
     taste: t => "There is no key \"" + t + "\". Known are space, up, down, left and right arrow, enter, any and single characters.",
@@ -203,8 +226,9 @@
   ),
   nepo: (
     de: (
-      fehlt: t => "»" + t + "« kennt Open Roberta, aber dieser Calliope kann es nicht (noch nicht: Funk, Listen, Grove-Sensoren).",
+      fehlt: t => "»" + t + "« kennt Open Roberta, aber dieser Calliope kann es nicht (noch nicht: Funk, Grove-Sensoren).",
       leer: _ => "Hier fehlt ein Block in einem Steckplatz.",
+      listenplatz: t => "In »" + t + "« muss an der Stelle der Liste eine Listenvariable stecken, angelegt unter »Start« mit »Variable Werte : Liste Zahl«.",
       variable: t => "»" + t + "« wird gelesen, aber nirgends angelegt. Entweder ist ein Block vertippt, oder unter »Start« fehlt »Variable " + t + " : Zahl ← 0«.",
       knopf: t => "Eine Taste oder einen Pin »" + t + "« gibt es hier nicht. Es gehen A, B, A+B und 0 bis 3.",
       geste: t => "Die Lage »" + t + "« gibt es hier nicht. Es gehen aufrecht, kopfüber, auf der Vorderseite, auf der Rückseite, geschüttelt und frei fallend.",
@@ -212,8 +236,9 @@
       doppelt: t => "»" + t + "« gibt es zweimal, ein Programm hat nur einen Anfang.",
     ),
     en: (
-      fehlt: t => "\"" + t + "\" is an Open Roberta block, but this Calliope cannot run it (not yet: radio, lists, Grove sensors).",
+      fehlt: t => "\"" + t + "\" is an Open Roberta block, but this Calliope cannot run it (not yet: radio, Grove sensors).",
       leer: _ => "A socket is missing its block here.",
+      listenplatz: t => "The list in \"" + t + "\" has to be a list variable, declared in the start block.",
       variable: t => "\"" + t + "\" is read but never created. Either a block is misspelled, or the start block misses its declaration.",
       klang: t => "There is no tone \"" + t + "\". Known are C4 to H4.",
       doppelt: t => "There is more than one start block.",
@@ -252,18 +277,20 @@
 /// Pruefen und melden. Gibt zurueck, was die Buehne ueber das Programm wissen
 /// muss: Tasten, Maus, Fragen, und was uebersprungen wird.
 #let pruefen(last, language, unsupported) = {
-  assert(unsupported in ("error", "skip"), message:
+  assert(unsupported in ("error", "skip", auto), message:
     "blockstage: `unsupported` is \"error\" or \"skip\", not " + repr(unsupported) + ".")
   let r = json(maschine.pruefen(bytes(json.encode(last))))
   let s = satz(language, geraet: last.at("geraet", default: false), art: last.art)
   let zeilen = r.fehler.map(f => {
-    let wo = if f.zeile > 0 {
-      (s.block)(f.zeile, if f.figur > 0 { last.figuren.at(f.figur).name }) + ": "
-    }
+    let name = if f.figur > 0 { last.figuren.at(f.figur).name }
+    // Hohe Nummern gehoeren zu Skripten, die laufen, aber nicht dastehen.
+    let wo = if f.zeile > 1048576 { (s.block)(f.zeile - 1048576, last.figuren.at(f.figur).name) + s.verdeckt + ": " } else if f.zeile > 0 { (s.block)(f.zeile, name) + ": " }
     wo + (s.at(f.art))(f.text)
   })
-  if zeilen.len() > 0 and unsupported == "error" {
-    panic("blockstage: " + s.kopf + "\n" + zeilen.map(z => "  - " + z).join("\n") + "\n  " + s.trotzdem)
+  // `auto` laesst nur weg, was man ohnehin nur hoeren wuerde.
+  let ernst = if unsupported == "error" { zeilen } else if unsupported == auto { zeilen.zip(r.fehler).filter(((_, f)) => f.art != "klang").map(((z, _)) => z) } else { () }
+  if ernst.len() > 0 {
+    panic("blockstage: " + s.kopf + "\n" + ernst.map(z => "  - " + z).join("\n") + "\n  " + s.trotzdem)
   }
   r.uebersprungen = zeilen
   r
@@ -277,7 +304,8 @@
 }
 
 #let rechne-bild(last, still, seed, answers) = json(maschine.standbild_json(bytes(json.encode(
-  last + (bis: bis(still), saat: if seed == auto { 1 } else { seed }, antworten: answers)))))
+  last + (bis: bis(still), saat: if seed == auto { 1 } else { seed }, antworten: answers,
+    datum: (datetime.today() - datetime(year: 1970, month: 1, day: 1)).days() * 86400000)))))
 
 /// Eingaben fuers Papier: Zeit in Bildern, Art, Name oder Nummer, Wert.
 #let druecke(l) = l.map(((zeit, was)) => {
@@ -298,9 +326,25 @@
 #let hauptfigur(code, figure, x, y, direction, size, visible, name: "Figur") = actor(
   name, code: code, figure: figure, x: x, y: y, direction: direction, size: size, visible: visible)
 
+/// Was das Programm hinterlaesst, in Worten nach aussen.
+#let scratch-ergebnis(last, still, seed, answers) = {
+  let z = rechne-bild(last, still, seed, answers)
+  let figur(f) = (x: f.x, y: f.y, direction: f.richtung, size: f.groesse, visible: f.sichtbar,
+    costume: f.kostuem + 1, says: f.at("blase", default: none))
+  (
+    figures: z.figuren.filter(f => not f.klon).map(f => (name: last.figuren.at(f.von).name) + figur(f)),
+    clones: z.figuren.filter(f => f.klon).map(f => (of: last.figuren.at(f.von).name) + figur(f)),
+    variables: z.variablen.map(v => (v.name, v.wert)).to-dict(),
+    lists: z.at("listen", default: ()).map(l => (l.name, l.werte)).to-dict(),
+    backdrop: z.hintergrund + 1,
+    seconds: z.bild / 30, frames: z.bild, blocks: z.bloecke, running: z.lebt,
+    trail: z.spur.filter(s => s.at(0) == 0).map(s => s.at(4).chunks(2)),
+  )
+}
+
 /// Run a program at compile time and return where it ended.
 ///
-/// The result has `figures` (a dictionary per figure with `x`, `y`,
+/// The result has `figures` (a dictionary per figure with `name`, `x`, `y`,
 /// `direction`, `size`, `visible`, `says`), `clones` (the same with `of`),
 /// `variables`, `lists`, `backdrop`, `seconds`, `frames`, `running` and `trail`, the pen's lines as lists of points. Needs a context.
 #let scratch-result(
@@ -310,18 +354,18 @@
   let last = nutzlast((hauptfigur(code, figure, x, y, direction, size, visible),) + actors, language, variables, auto,
     backdrops: hintergruende-lesen(backdrops), local: local)
   let _ = pruefen(last, language, "error")
-  let z = rechne-bild(last, still, seed, answers)
-  let figur(f) = (x: f.x, y: f.y, direction: f.richtung, size: f.groesse, visible: f.sichtbar,
-    costume: f.kostuem + 1, says: f.at("blase", default: none))
-  (
-    figures: z.figuren.filter(f => not f.klon).map(figur),
-    clones: z.figuren.filter(f => f.klon).map(f => (of: last.figuren.at(f.von).name) + figur(f)),
-    variables: z.variablen.map(v => (v.name, v.wert)).to-dict(),
-    lists: z.at("listen", default: ()).map(l => (l.name, l.werte)).to-dict(),
-    backdrop: z.hintergrund + 1,
-    seconds: z.bild / 30, frames: z.bild, blocks: z.bloecke, running: z.lebt,
-    trail: z.spur.filter(s => s.at(0) == 0).map(s => s.at(4).chunks(2)),
-  )
+  scratch-ergebnis(last, still, seed, answers)
+}
+
+/// The same for a Scratch project: takes the arguments of `sb3-stage` that
+/// describe the program. The shown sprite is the first of `figures`; every
+/// figure also carries its `name`.
+#let sb3-result(
+  project, sprite: auto, scripts: auto, language: "en", variables: (:), still: auto, seed: auto, answers: (), unsupported: auto,
+) = {
+  let last = projekt-nutzlast(projekt(project, sprite, scripts, language, unsupported), language, variables, auto)
+  let _ = pruefen(last, language, unsupported)
+  scratch-ergebnis(last, still, seed, answers)
 }
 
 /// Run a program for the Calliope mini or the micro:bit at compile time:

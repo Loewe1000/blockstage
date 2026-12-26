@@ -7,6 +7,7 @@ mod feld;
 mod json;
 mod maschine;
 mod programm;
+mod punkte;
 
 use json::{lies, schreib_liste, schreib_text, J};
 use maschine::{Maschine, Nach};
@@ -26,7 +27,7 @@ fn pruefe(q: &J) -> String {
         o.push_str(&format!(",\"{n}\":"));
         schreib_liste(&mut o, l, |o, t| schreib_text(o, t));
     }
-    o.push_str(&format!(",\"maus\":{},\"fragt\":{},\"lose\":{},\"abfrage\":{}}}", p.maus, p.fragt, p.lose, p.abfrage));
+    o.push_str(&format!(",\"maus\":{},\"fragt\":{},\"lose\":{},\"abfrage\":{},\"farbe\":{},\"beruehrt\":{}}}", p.maus, p.fragt, p.lose, p.abfrage, p.farbe, p.beruehrt));
     o
 }
 
@@ -37,6 +38,7 @@ fn standbild(q: &J) -> String {
     let bis = q.get("bis");
     let mut antworten = q.get("antworten").liste().iter();
     let mut m = Maschine::neu(programm::baue(q));
+    m.datum = q.get("datum").zahl(0.0);
     let mut lauf = |m: &mut Maschine, bilder: u32, bloecke: u64| {
         let mut b = 0;
         m.flagge(saat);
@@ -177,6 +179,9 @@ pub extern "C" fn b_fuehler(i: usize, z: f64) { mit(|m| m.fuehle(i, z)) }
 pub extern "C" fn b_maus(x: f64, y: f64) { mit(|m| m.maus_bei(x, y)) }
 #[no_mangle]
 pub extern "C" fn b_maustaste(unten: i32) { mit(|m| m.maus_taste(unten != 0)) }
+/// Millisekunden seit 1970 nach der Uhr an der Wand.
+#[no_mangle]
+pub extern "C" fn b_datum(z: f64) { mit(|m| m.datum = z) }
 #[no_mangle]
 pub extern "C" fn b_antwort(n: usize) { let t = puffer(n); mit(|m| m.antworte(&t)) }
 /// Schreibt den Zustand in den Puffer und gibt seine Laenge zurueck.

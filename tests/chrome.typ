@@ -217,3 +217,18 @@ wiederhole (8) mal
 ende
 ersetze Element (1) von [Zahlen v] durch [x]
 ```)
+
+== Mauszeiger
+#scratch-stage(language: "de", start: 2, ```
+Wenn die grüne Flagge angeklickt
+wiederhole fortlaufend
+  gehe zu [Mauszeiger v]
+  falls <Maustaste gedrückt?> , dann
+    ändere Größe um (1)
+  ende
+ende
+```)
+
+== Näher heran
+#scratch-stage(language: "de", start: 2, speed: "slow", zoom: ((2, "follow"), (3, "20-22"), (4, auto)),
+  "Wenn die grüne Flagge angeklickt\n" + range(1, 31).map(i => "gehe (" + str(i) + ") er Schritt").join("\n"))

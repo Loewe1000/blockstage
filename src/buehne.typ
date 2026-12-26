@@ -4,7 +4,8 @@
 #import "@preview/typstage:0.7.0": anim, bridge-job, embed
 #import "@preview/blockst:0.4.1": blockly, makecode, nepo, scratch
 #import "figuren.typ": actor, hintergruende-lesen
-#import "programm.typ": base64, druecke, ERGEBNIS, ergebnissatz, fuehler-von, FUEHLER, geraet-nutzlast, hauptfigur, jwinf-nutzlast, nutzlast, pruefen, quelltext, rechne-bild
+#import "programm.typ": base64, druecke, ERGEBNIS, ergebnissatz, fuehler-von, FUEHLER, geraet-nutzlast, hauptfigur, jwinf-nutzlast, nutzlast, projekt-nutzlast, pruefen, quelltext, rechne-bild
+#import "projekt.typ": mime, projekt
 
 #let boot = read("../assets/buehne-boot.js")
 #let stil = read("../assets/buehne.css")
@@ -233,7 +234,6 @@
 
 // ── Das Standbild ───────────────────────────────────────────────────────────
 
-#let mime = (svg: "image/svg+xml", png: "image/png", jpg: "image/jpeg", gif: "image/gif", webp: "image/webp")
 #let ROT = rgb("#ff8c1a")
 #let LISTE = rgb("#d9581f")
 #let TINTE = rgb("#2b3440")
@@ -260,7 +260,7 @@
   // Gemessen, weil `place` die Mitte braucht und nicht die Ecke.
   {
     let m = measure(bild)
-    place(top + left, dx: (BREIT / 2 + f.x) * e - m.width / 2, dy: (HOCH / 2 - f.y) * e - m.height / 2,
+    place(top + left, dx: (BREIT / 2 + f.at("px", default: f.x)) * e - m.width / 2, dy: (HOCH / 2 - f.at("py", default: f.y)) * e - m.height / 2,
       rotate(f.dreh * 1deg, bild))
   }
 }
@@ -272,6 +272,7 @@
       let frei = measure(t)
       if frei.width > 190 * e { block(width: 190 * e, t) } else { t } })
   let m = measure(inhalt)
+  let f = (x: f.at("px", default: f.x), y: f.at("py", default: f.y))
   let rechts = BREIT / 2 + f.x + halb.b * .7
   let x = if rechts * e + m.width > BREIT * e { (BREIT / 2 + f.x - halb.b * .7) * e - m.width } else { rechts * e }
   let y = (HOCH / 2 - f.y - halb.h * .7) * e - m.height
@@ -281,6 +282,9 @@
 #let lagetext(position, language) = if not position { () } else if language.starts-with("de") {
   ("x-Position", "y-Position", "Richtung")
 } else { ("x position", "y position", "direction") }
+
+/// Die Schrift der Buehne ist die von Scratch, gleich was das Dokument benutzt.
+#let SCHRIFT = ("Helvetica Neue", "Helvetica", "Arial")
 
 /// Eine Liste mit Nummern; bei einer langen das Stueck, das sich zuletzt aenderte.
 #let listenkasten(l, e, laenge: "Länge ", farbe: LISTE, ab: 1) = box(
@@ -293,25 +297,61 @@
           box(fill: farbe, radius: 3 * e, inset: (x: 6 * e, y: 3 * e), width: 60 * e, height: 17 * e, clip: true, text(fill: white, weight: "bold", z)))).join(default: ())),
       klein(laenge + str(l.laenge)))
   })
-/// Die Anzeigen der Variablen und Listen in der Ecke.
-#let werteliste(l, e, dir: ttb, listen: (), ..a) = place(top + left, dx: 6 * e, dy: 6 * e, {
-  set text(size: 15 * e, fill: TINTE)
-  stack(dir: dir, spacing: 4 * e, ..l.map(v => box(
-    fill: luma(96%), stroke: .8 * e + luma(75%), radius: 3 * e, inset: (x: 6 * e, y: 4 * e),
-    grid(columns: 2, column-gutter: 7 * e, align: horizon, v.name,
-      box(fill: v.at("farbe", default: ROT), radius: 3 * e, inset: (x: 6 * e, y: 3 * e), text(fill: white, weight: "bold", v.anzeige))))))
-  let listen = listen.filter(v => v.da)
-  if listen.len() > 0 {
-    if l.len() > 0 { v(4 * e, weak: true) }
-    stack(dir: ltr, spacing: 5 * e, ..listen.map(v => listenkasten(v, e, ..a)))
+/// Eine Variable mit ihrem Namen, oder gross nur ihr Wert. Wo ein Projekt den
+/// Platz vorgibt, zaehlen auch die Masse von Scratch, sonst reicht »oben rechts«
+/// nicht bis in die Ecke.
+#let wertkasten(v, e, ort: none) = {
+  let farbe = v.at("farbe", default: ROT)
+  if ort != none and ort.gross {
+    box(fill: farbe, radius: 4 * e, inset: (x: 5 * e, y: 5 * e), context {
+      let t = text(size: 16 * e, fill: white, weight: "bold", v.anzeige)
+      box(width: calc.max(measure(t).width, 38 * e), align(center, t))
+    })
+  } else if ort != none {
+    set text(size: 12 * e, weight: "bold", fill: rgb("#575e75"))
+    box(fill: rgb("#e6f0ff"), stroke: 1 * e + rgb("#cad1d9"), radius: 4 * e, inset: (x: 8 * e, y: 3 * e),
+      grid(columns: 2, column-gutter: 10 * e, align: horizon, v.name,
+        box(fill: farbe, radius: 4 * e, inset: (x: 2 * e, y: 4 * e), context {
+          let t = text(fill: white, v.anzeige)
+          box(width: calc.max(measure(t).width, 36 * e), align(center, t))
+        })))
+  } else {
+    box(fill: luma(96%), stroke: .8 * e + luma(75%), radius: 3 * e, inset: (x: 6 * e, y: 4 * e),
+      grid(columns: 2, column-gutter: 7 * e, align: horizon, v.name,
+        box(fill: farbe, radius: 3 * e, inset: (x: 6 * e, y: 3 * e), text(fill: white, weight: "bold", v.anzeige))))
   }
-})
+}
+/// Die Anzeigen der Variablen und Listen: in der Ecke, oder wo ein Projekt sie
+/// hinlegt (`orte`), aber nie ueber den Rand hinaus.
+#let werteliste(l, e, dir: ttb, listen: (), orte: (:), ..a) = {
+  set text(size: 15 * e, fill: TINTE)
+  let listen = listen.filter(v => v.da)
+  for (v, liste) in l.map(v => (v, false)) + listen.map(v => (v, true)) {
+    let o = orte.at(v.name, default: none)
+    if o == none { continue }
+    let k = if liste { listenkasten(v, e, ..a) } else { wertkasten(v, e, ort: o) }
+    context {
+      let m = measure(k)
+      place(top + left, dx: calc.max(0pt, calc.min(o.x * e, BREIT * e - m.width)), dy: calc.max(0pt, calc.min(o.y * e, HOCH * e - m.height)), k)
+    }
+  }
+  let l = l.filter(v => v.name not in orte)
+  let listen = listen.filter(v => v.name not in orte)
+  place(top + left, dx: 6 * e, dy: 6 * e, {
+    stack(dir: dir, spacing: 4 * e, ..l.map(v => wertkasten(v, e)))
+    if listen.len() > 0 {
+      if l.len() > 0 { v(4 * e, weak: true) }
+      stack(dir: ltr, spacing: 5 * e, ..listen.map(v => listenkasten(v, e, ..a)))
+    }
+  })
+}
 
 /// Die Buehne auf Papier, `breite` breit.
 #let standbild(zustand, last, figuren, breite, rahmen, lage: (), hintergruende: (), deutsch: true) = {
   let e = breite / BREIT
   let p(x, y) = ((BREIT / 2 + x) * e, (HOCH / 2 - y) * e)
   box(width: breite, height: HOCH * e, clip: true, fill: white, stroke: 1pt + rahmen, radius: 3pt, {
+    set text(font: SCHRIFT)
     if hintergruende.len() > 0 {
       let h = hintergruende.at(zustand.hintergrund)
       place(top + left, image(h.daten, format: h.art, width: breite, height: HOCH * e, fit: "cover", alt: h.name))
@@ -348,7 +388,7 @@
     let h = zustand.figuren.first()
     let orte = lage.zip((h.x, h.y, h.richtung)).map(((n, z)) => (name: n, farbe: rgb("#4c97ff"),
       anzeige: str(calc.round(z, digits: 1)).replace(".", if lage.last() == "Richtung" { "," } else { "." })))
-    werteliste(orte + zustand.variablen.filter(v => v.da), e, listen: zustand.at("listen", default: ()), laenge: if deutsch { "Länge " } else { "length " })
+    werteliste(orte + zustand.variablen.filter(v => v.da), e, listen: zustand.at("listen", default: ()), orte: last.at("orte", default: (:)), laenge: if deutsch { "Länge " } else { "length " })
   })
 }
 
@@ -359,6 +399,7 @@
   let wert = rgb(ARTEN.robot.wert)
   let satz = ergebnissatz(w)
   box(width: breite, height: HOCH * e, clip: true, fill: white, stroke: 1pt + rahmen, radius: 3pt, {
+    set text(font: SCHRIFT)
     place(top + left, image(bytes(w.svg), format: "svg", width: 100%, alt: "Roboter im Gitter"))
     werteliste(dir: ltr, (if w.da { ((name: "trägt", farbe: rgb("#2f7de0"), anzeige: str(w.tasche)),) } else { () })
       + zustand.variablen.filter(v => v.da).map(v => v + (farbe: wert)), e)
@@ -382,6 +423,7 @@
   }
   let bild = ARTEN.at(art).bild.replace(regex("\\{(\\w+)\\}"), m => werte.at(m.captures.at(0)))
   box(width: breite, height: HOCH * e, clip: true, fill: white, stroke: 1pt + rahmen, radius: 3pt, {
+    set text(font: SCHRIFT)
     place(top + left, image(bytes(bild), format: "svg", width: 100%, alt: ARTEN.at(art).geraet))
     werteliste(zustand.variablen.filter(v => v.da).map(v => v + (farbe: rgb(ARTEN.at(art).wert))), e,
       listen: zustand.at("listen", default: ()), farbe: rgb(ARTEN.at(art).wert), ab: 0, laenge: if deutsch { "Länge " } else { "length " })
@@ -414,7 +456,7 @@
 /// Was Scratch und Calliope gemeinsam haben: Bloecke, Standbild, Rahmen und
 /// die Auftraege. `nutzlast` und `papier` sagen, was sie unterscheidet.
 #let aufbau(
-  quelle, nutzlast, figuren, papier, language: none, name: none, start: none, steps: (), still: auto, seed: auto, speed: auto,
+  quelle, nutzlast, figuren, papier, language: none, name: none, start: none, steps: (), zoom: (), still: auto, seed: auto, speed: auto,
   lage: false, answers: (), hintergruende: (), height: none, stage-width: auto, gutter: 0pt, max-scale: 100%, unsupported: "error",
 ) = {
   assert(type(height) == length, message:
@@ -426,6 +468,14 @@
     assert(type(b) == array and b.len() == 2 and type(b.at(0)) == int and b.at(0) >= 1 and b.at(1) in SCHRITTE, message:
       "blockstage: `steps` are pairs of a step number and one of " + SCHRITTE.map(repr).join(", ")
       + ", for example `((2, \"start\"), (3, \"stop\"))`, not " + repr(b) + ".")
+  }
+  // Ein Wert allein gilt vom Aufruf der Folie an.
+  let zoom = if type(zoom) == array { zoom } else { ((1, zoom),) }
+  for b in zoom {
+    assert(type(b) == array and b.len() == 2 and type(b.at(0)) == int and b.at(0) >= 1 and (b.at(1) in (auto, "follow") or type(b.at(1)) == int
+      or type(b.at(1)) == str and b.at(1).match(regex("^\\d+(-\\d+)?$")) != none), message:
+      "blockstage: `zoom` are pairs of a step number and what to look at: a script such as 2, blocks such as \"4-9\", \"follow\", or auto for everything."
+      + " An example is `((2, 1), (3, \"4-9\"), (4, auto))`, not " + repr(b) + ".")
   }
   std.layout(platz => {
     let h = height.to-absolute()
@@ -457,6 +507,20 @@
         (b.x + o.x) * f + UEBER.pt(), (b.y - t.y + o.y) * f + UEBER.pt(), b.s * f, b.d,
         // Nur bei Blockly und Open Roberta ragen Werte ueber ihren Block hinaus.
         ..if "mass" in b { (..b.mass, b.an) }))).join()
+      // Zum Hineinfahren zeichnet der Rahmen die Bloecke selbst; das Bild von
+      // Typst bleibt dann fuer Uebersicht und Papier.
+      let nah = zoom.len() > 0 or f < .75 * .85 * calc.min(1, max-scale / 100%)
+      let anzahl = teile.map(t => t.bloecke.len())
+      let ziel(w) = if w == auto { none } else if w == "follow" { w } else if type(w) == int {
+        assert(w >= 1 and w <= teile.len(), message: "blockstage: `zoom` asks for script " + str(w) + ", but the program has " + str(teile.len()) + ".")
+        (anzahl.slice(0, w - 1).sum(default: 0) + 1, anzahl.slice(0, w).sum())
+      } else {
+        let (von, bis) = (w.split("-").first(), w.split("-").last()).map(int)
+        assert(1 <= von and von <= bis and bis <= anzahl.sum(), message:
+          "blockstage: `zoom` asks for the blocks " + w + ", but they are numbered from 1 to " + str(anzahl.sum()) + ", from top to bottom.")
+        (von, bis)
+      }
+      let blicke = zoom.map(((n, w)) => ziel(w))
       let passt = bloecke.len() == (art.zaehle)(last.figuren.first().baum)
       let dok = (
         "<!doctype html><meta charset=\"utf-8\"><style>" + stil + "</style><body><script>\nvar DATEN=" + js((
@@ -476,12 +540,15 @@
           uebersprungen: befund.uebersprungen,
           buehne: (x: (sx + UEBER).pt(), y: UEBER.pt(), b: sw.pt(), h: sh.pt()),
           umrisse: if passt { bloecke } else { () },
+          ..if nah { (nah: (blicke: blicke, svg: str(it.source), b: bb.pt(), h: h.pt(), k: calc.max(1, .75 * calc.max(1, max-scale / 100%) / f), f: f,
+            teile: teile.zip(v.orte).map(((t, o)) => (o.x * f + UEBER.pt(), o.y * f + UEBER.pt(), t.b, t.h, t.y)))) },
         )) + ",WASM=\"" + wasm-text + "\";\n" + boot + "</script>"
       )
       block(width: platz.width, height: h, spacing: 0pt, {
         for (i, (t, o)) in teile.zip(v.orte).enumerate() {
-          place(top + left, dx: o.x * f * 1pt, dy: o.y * f * 1pt, image(ausschnitt(it.source, t), format: "svg",
-            width: t.b * f * 1pt, alt: if i == 0 { art.titel + ": " + quelle } else { "" }))
+          let bild = image(ausschnitt(it.source, t), format: "svg",
+            width: t.b * f * 1pt, alt: if i == 0 { art.titel + ": " + quelle } else { "" })
+          place(top + left, dx: o.x * f * 1pt, dy: o.y * f * 1pt, if nah [#block(bild)<ts-model-still>] else { bild })
         }
         // Das Standbild liegt unter dem Rahmen. `ts-model-still` ist typstages
         // Name dafuer: im Vortrag verborgen, in Uebersicht und Druck zu sehen.
@@ -495,6 +562,11 @@
     set par(leading: 0pt, spacing: 0pt, first-line-indent: 0pt)
     block(width: 100%, height: h, spacing: 0pt, (art.setze)(quelle, language))
   })
+  // Auf demselben Schritt erst hinsehen, dann laufen lassen.
+  for (i, (n, _)) in zoom.enumerate() {
+    bridge-job(name, (tu: "blick", nr: i), at: str(n))
+    if n > 1 { place(anim(at: n, enter: "none", box(width: 1pt, height: 1pt))) }
+  }
   for (n, was) in befehle {
     bridge-job(name, (tu: was), at: str(n))
     // Ein Auftrag allein zaehlt fuer typstage nicht als Schritt.
@@ -526,6 +598,11 @@
 /// - `steps` is a list of pairs `(step, command)` for more than that, with the
 ///   commands `"start"`, `"stop"`, `"pause"`, `"resume"` and `"step"`, which
 ///   runs a single block. All of them are repeatable when paging back.
+/// - `zoom` looks at a part of a long program: a list of pairs `(step, part)`,
+///   where a part is the number of a script such as `2`, blocks such as
+///   `"4-9"`, counted from top to bottom, `"follow"` to stay with the block that
+///   is running, or `auto` for the whole program. One part alone holds from the
+///   beginning. Blocks that had to shrink can also be clicked to look closer.
 /// - `still` picks the picture on paper: `auto` is the end of the run, or four
 ///   seconds in if it never ends; a number is a time in seconds;
 ///   `(blocks: 12)` stops after that many blocks.
@@ -559,6 +636,7 @@
   monitors: auto,
   start: none,
   steps: (),
+  zoom: (),
   still: auto,
   seed: auto,
   speed: auto,
@@ -579,7 +657,52 @@
     (z, last, b) => standbild(z, last, figuren, b, luma(70%), lage: lagetext(position, language), hintergruende: bilder,
       deutsch: language.starts-with("de")),
     hintergruende: bilder,
-    language: language, name: name, start: start, steps: steps, still: still, seed: seed, speed: speed, lage: position,
+    language: language, name: name, start: start, steps: steps, zoom: zoom, still: still, seed: seed, speed: speed, lage: position,
+    answers: answers, height: height, stage-width: stage-width, gutter: gutter, max-scale: max-scale, unsupported: unsupported,
+  )
+}
+
+/// A stage out of a Scratch project as a plain picture. Takes the arguments of
+/// `sb3-stage` that describe the program, and a `width`.
+#let sb3-still(
+  project, sprite: auto, scripts: auto, language: "en", width: 240pt, variables: (:), monitors: auto, still: auto, seed: auto, answers: (),
+  unsupported: auto,
+) = context {
+  let p = projekt(project, sprite, scripts, language, unsupported)
+  let last = projekt-nutzlast(p, language, variables, monitors)
+  let _ = pruefen(last, language, unsupported)
+  standbild(rechne-bild(last, still, seed, answers), last, p.figuren, width.to-absolute(), luma(70%), hintergruende: p.hintergruende,
+    deutsch: language.starts-with("de"))
+}
+
+/// A Scratch project that runs on the slide: scripts of one sprite on the left,
+/// the whole project on the stage.
+///
+/// - `project` is the file saved from Scratch, `read("game.sb3", encoding: none)`.
+/// - `sprite` names the sprite whose scripts are shown, or `"Stage"`; `auto`
+///   takes the first one that has any.
+/// - `scripts` picks some of them by number, such as `1` or `(1, 3)`. The other
+///   scripts and all other sprites run as well, they are just not shown.
+/// - `variables` replaces start values of the project. `monitors: auto` shows
+///   what the project shows.
+/// - `unsupported: auto` leaves out sounds, volume and the drag mode, which the
+///   stage does not have, and stops at any other block it cannot run. `"error"`
+///   names the sounds too, `"skip"` leaves everything out.
+///
+/// Everything else is as in `scratch-stage`.
+#let sb3-stage(
+  project, sprite: auto, scripts: auto, language: "en", name: "scratch", variables: (:), monitors: auto, start: none, steps: (), zoom: (), still: auto,
+  seed: auto, speed: auto, position: false, answers: (), height: 330pt, stage-width: auto, gutter: 18pt, max-scale: 100%, unsupported: auto,
+) = {
+  assert(seed == auto or type(seed) == int and seed >= 0, message:
+    "blockstage: `seed` is a whole number from 0 on, or auto, not " + repr(seed) + ".")
+  let p = projekt(project, sprite, scripts, language, unsupported)
+  aufbau(
+    p.figuren.first().code, () => projekt-nutzlast(p, language, variables, monitors), p.figuren,
+    (z, last, b) => standbild(z, last, p.figuren, b, luma(70%), lage: lagetext(position, language), hintergruende: p.hintergruende,
+      deutsch: language.starts-with("de")),
+    hintergruende: p.hintergruende,
+    language: language, name: name, start: start, steps: steps, zoom: zoom, still: still, seed: seed, speed: speed, lage: position,
     answers: answers, height: height, stage-width: stage-width, gutter: gutter, max-scale: max-scale, unsupported: unsupported,
   )
 }
@@ -622,6 +745,7 @@
   press: (),
   start: none,
   steps: (),
+  zoom: (),
   still: auto,
   seed: auto,
   speed: auto,
@@ -636,7 +760,7 @@
   aufbau(
     quelltext(code), () => geraet-nutzlast(code, language, variables, monitors, sensors, art: art) + (druecke: druecke(press)), (),
     (z, last, b) => geraet-standbild(z, b, luma(70%), art, ab: hat-ab(pruefen(last, language, unsupported)), deutsch: language.starts-with("de")),
-    language: language, name: if name == auto { art } else { name }, start: start, steps: steps, still: still, seed: seed, speed: speed,
+    language: language, name: if name == auto { art } else { name }, start: start, steps: steps, zoom: zoom, still: still, seed: seed, speed: speed,
     height: height, stage-width: stage-width, gutter: gutter, max-scale: max-scale, unsupported: unsupported,
   )
 }
@@ -671,14 +795,14 @@
 ///
 /// All other arguments are those of `scratch-stage`.
 #let robot-stage(
-  code, field: none, commands: (:), name: "robot", variables: (:), monitors: auto, start: none, steps: (), still: auto, seed: auto,
+  code, field: none, commands: (:), name: "robot", variables: (:), monitors: auto, start: none, steps: (), zoom: (), still: auto, seed: auto,
   speed: auto, height: 330pt, stage-width: auto, gutter: 18pt, max-scale: 160%, unsupported: "error",
 ) = {
   feld-pruefen(field)
   aufbau(
     quelltext(code), () => jwinf-nutzlast(code, field, commands, 1, (), variables, monitors), (),
     (z, last, b) => robot-standbild(z, b, luma(70%)),
-    language: "de", name: name, start: start, steps: steps, still: still, seed: seed, speed: speed,
+    language: "de", name: name, start: start, steps: steps, zoom: zoom, still: still, seed: seed, speed: speed,
     height: height, stage-width: stage-width, gutter: gutter, max-scale: max-scale, unsupported: unsupported,
   )
 }
@@ -703,14 +827,14 @@
 /// 360 high. `position: true` shows x, y and direction. All other arguments are
 /// those of `scratch-stage`.
 #let turtle-stage(
-  code, name: "turtle", figure: "turtle", x: 0, y: 0, direction: 0, size: 100, step: 1, variables: (:), monitors: auto, start: none, steps: (),
+  code, name: "turtle", figure: "turtle", x: 0, y: 0, direction: 0, size: 100, step: 1, variables: (:), monitors: auto, start: none, steps: (), zoom: (),
   still: auto, seed: auto, speed: auto, position: false, height: 330pt, stage-width: auto, gutter: 18pt, max-scale: 160%, unsupported: "error",
 ) = {
   let figuren = (hauptfigur(none, figure, x, y, direction, size, true),)
   aufbau(
     quelltext(code), () => jwinf-nutzlast(code, none, (:), step, figuren, variables, monitors), figuren,
     (z, last, b) => standbild(faerbe(z, "turtle"), last, figuren, b, luma(70%), lage: lagetext(position, "de")),
-    language: "de", name: name, start: start, steps: steps, still: still, seed: seed, speed: speed, lage: position,
+    language: "de", name: name, start: start, steps: steps, zoom: zoom, still: still, seed: seed, speed: speed, lage: position,
     height: height, stage-width: stage-width, gutter: gutter, max-scale: max-scale, unsupported: unsupported,
   )
 }

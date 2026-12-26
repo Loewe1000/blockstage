@@ -79,7 +79,24 @@ impl Bauer<'_> {
             "text" => fest_text(w.first().unwrap_or(&"")),
             "logic_boolean" => Aus::Fest(Wert::Wahr(matches!(w0, "wahr" | "true"))),
             "mbedColour_picker" => fest_text(w0),
-            "variables_get" => self.np_lies(w0),
+            "variables_get" => match self.liste(w0) { Some(l) => Aus::Ganz(l), None => self.np_lies(w0) },
+            "robLists_length" => match self.np_liste(b, e.first()) { Some(l) => Aus::Lang(l), None => fest_text("") },
+            "robLists_isEmpty" => match self.np_liste(b, e.first()) {
+                Some(l) => Aus::Vgl(Vergleich::Gleich, Box::new(Aus::Lang(l)), zahl(0.0)),
+                None => fest_text(""),
+            },
+            "robLists_indexOf" => {
+                let Some(l) = self.np_liste(b, e.first()) else { return fest_text("") };
+                let was = a!(1);
+                let k = klein(w0);
+                let p = if k.contains("letzt") || k.contains("last") { Aus::Letzte(l, was) } else { Aus::Position(l, was) };
+                Aus::Bin(Rechne::Minus, Box::new(p), zahl(1.0))
+            }
+            "robLists_getIndex" => {
+                let Some(l) = self.np_liste(b, e.first()) else { return fest_text("") };
+                let n = Box::new(self.np_stelle(l, w.get(1), e.get(1)));
+                if matches!(w0, "nimm" | "get") { Aus::Element(l, n) } else { Aus::Nimm(l, n) }
+            }
             "math_arithmetic" => {
                 let (x, y) = (a!(0), a!(1));
                 let text = |a: &Aus| matches!(a, Aus::Fest(Wert::Text(_)) | Aus::Bin(Rechne::Verbinde, ..));
@@ -150,6 +167,60 @@ impl Bauer<'_> {
         }
     }
 
+    /// Die Liste in einem Steckplatz: Dort muss eine Variable stecken.
+    fn np_liste(&mut self, b: &J, e: Option<&&J>) -> Option<usize> {
+        let l = e.filter(|x| x.get("id").str() == "variables_get").and_then(|x| self.liste(felder(x).first().unwrap_or(&"").trim()));
+        if l.is_none() {
+            if e.is_none_or(|x| x.ist_null()) { self.klage("leer", String::new()); } else { self.klage("listenplatz", np_text(b)); }
+        }
+        l
+    }
+    /// Die Stelle, von 1 an gezaehlt. Open Roberta zaehlt ab 0, auch von hinten.
+    fn np_stelle(&mut self, l: usize, wo: Option<&&str>, n: Option<&&J>) -> Aus {
+        match klein(wo.unwrap_or(&"").trim()).as_str() {
+            "erstes" | "first" => *zahl(1.0),
+            "letztes" | "last" => fest_text("last"),
+            "#tes von hinten" | "# from end" => { let n = self.np_eingabe(n); Aus::Bin(Rechne::Minus, Box::new(Aus::Lang(l)), Box::new(n)) }
+            _ => { let n = self.np_eingabe(n); *Self::ab_eins(n) }
+        }
+    }
+    /// Einer Liste etwas zuweisen: einzelne Elemente, lauter gleiche oder eine
+    /// andere Liste.
+    fn np_belege(&mut self, l: usize, b: &J, x: Option<&&J>) {
+        let Some(x) = x.filter(|x| !x.ist_null()) else {
+            // Eine Liste darf man leer anlegen.
+            if b.get("id").str() == "robGlobalVariables_declare" { self.op(Tu::Leere(l)); return; }
+            self.klage("leer", String::new()); return;
+        };
+        let e = steckt(x);
+        match x.get("id").str() {
+            "robLists_create_with" => {
+                self.op(Tu::Leere(l));
+                for y in e.iter().filter(|y| !y.ist_null()) { let a = self.np_ausdruck(y); self.still(Tu::Dazu(l, a)); }
+            }
+            "robLists_repeat" => { let (a, n) = (self.np_eingabe(e.first()), self.np_eingabe(e.get(1))); self.op(Tu::Fuelle(l, a, n)); }
+            _ => if let Some(von) = self.np_liste(b, Some(x)) { self.op(Tu::Kopiere(l, von)); }
+        }
+    }
+    /// Jede Variable, die eine Liste ist. Erst danach heisst ein Name etwas.
+    fn np_finde_listen(&mut self, l: &[J]) {
+        for b in l {
+            let w = felder(b);
+            let art = w.get(1).copied().unwrap_or("").trim();
+            let neu = match b.get("id").str() {
+                "robGlobalVariables_declare" => art.starts_with("Liste ") || art.starts_with("List "),
+                "variables_set" => steckt(b).first().is_some_and(|x| matches!(x.get("id").str(), "robLists_create_with" | "robLists_repeat")),
+                _ => false,
+            };
+            let n = w.first().copied().unwrap_or("").trim();
+            if neu && self.liste(n).is_none() {
+                if ["Bild", "Farbe", "Image", "Colour"].iter().any(|t| art.ends_with(t)) { self.stumme_listen.push(self.p.listen.len()); }
+                self.p.listen.push((n.into(), vec![], false));
+            }
+            for r in ruempfe(b) { self.np_finde_listen(r); }
+        }
+    }
+
     fn np_folge(&mut self, l: &[J]) { for b in l { self.np_anweisung(b); } }
 
     fn np_anweisung(&mut self, b: &J) {
@@ -168,10 +239,11 @@ impl Bauer<'_> {
                 return;
             }
             "robGlobalVariables_declare" | "variables_set" => {
+                if let Some(l) = self.liste(w0) { self.np_belege(l, b, e.first()); return; }
                 let v = self.var(w0);
                 self.gesetzt[v] = true;
                 // Bilder und Farben sind als Text nichts, was man lesen wollte.
-                if id != "variables_set" && w.get(1).is_some_and(|t| matches!(t.trim(), "Bild" | "Farbe" | "image" | "colour")) { self.stumm.push(v); }
+                if id != "variables_set" && w.get(1).is_some_and(|t| matches!(t.trim(), "Bild" | "Farbe" | "Image" | "Colour")) { self.stumm.push(v); }
                 Tu::Var(v, a!(0), false)
             }
             "robMath_change" => {
@@ -185,7 +257,21 @@ impl Bauer<'_> {
             "mbedActions_display_image" => {
                 if matches!(w0, "Animation" | "animation") {
                     let l = e.first().filter(|x| x.get("id").str() == "robLists_create_with");
-                    let Some(l) = l else { self.klage("fehlt", np_text(b)); return };
+                    let Some(l) = l else {
+                        let Some(l) = self.np_liste(b, e.first()) else { return };
+                        let k = self.var(&format!("\u{0}{}", self.zeile));
+                        self.stumm.push(k);
+                        self.gesetzt[k] = true;
+                        self.op(Tu::Var(k, *zahl(1.0), false));
+                        let g = Aus::Lang(l);
+                        let kopf = self.still(Tu::Zaehlt { v: k, bis: g.clone(), um: *zahl(1.0), davor: false, ende: 0 });
+                        self.still(Tu::BildText(Aus::Element(l, Box::new(Aus::Var(k))), 200.0));
+                        self.still(Tu::Weiter(k));
+                        self.still(Tu::Zurueck(kopf));
+                        let ende = self.hier();
+                        self.p.ops[kopf].tu = Tu::Zaehlt { v: k, bis: g, um: *zahl(1.0), davor: false, ende };
+                        return;
+                    };
                     for (i, x) in steckt(l).iter().filter(|x| !x.ist_null()).enumerate() {
                         let t = Tu::BildText(self.np_ausdruck(x), 200.0);
                         if i == 0 { self.op(t); } else { self.still(t); }
@@ -255,15 +341,37 @@ impl Bauer<'_> {
                 let kopf = self.op(Tu::Falls(c.clone(), 0));
                 self.np_folge(rumpf);
                 let mut ziel = self.hier();
-                if let Some(sonst) = r.get(1) {
-                    let s = self.still(Tu::Sprung(0));
+                // Zu jedem "sonst wenn" gehoeren ein Steckplatz und ein Rumpf;
+                // ein Rumpf mehr ist das "sonst".
+                let (mut offen, mut spruenge) = ((kopf, c), vec![]);
+                for (i, r) in r.iter().enumerate().skip(1) {
+                    spruenge.push(self.still(Tu::Sprung(0)));
                     ziel = self.hier();
-                    self.np_folge(sonst);
-                    let ende = self.hier();
-                    self.p.ops[s].tu = Tu::Sprung(ende);
+                    if e.len() > i {
+                        let c = a!(i);
+                        let k = self.still(Tu::Falls(c.clone(), 0));
+                        let davor = std::mem::replace(&mut offen, (k, c));
+                        self.p.ops[davor.0].tu = Tu::Falls(davor.1, ziel);
+                    }
+                    self.np_folge(r);
+                    if e.len() > i { ziel = self.hier(); }
                 }
-                self.p.ops[kopf].tu = Tu::Falls(c, ziel);
+                let ende = self.hier();
+                for s in spruenge { self.p.ops[s].tu = Tu::Sprung(ende); }
+                self.p.ops[offen.0].tu = Tu::Falls(offen.1, ziel);
                 return;
+            }
+            "robLists_setIndex" => {
+                let Some(l) = self.np_liste(b, e.first()) else { return };
+                let n = self.np_stelle(l, w.get(1), e.get(1));
+                // Bei "erstes" und "letztes" gibt es den Platz fuer die Stelle nicht.
+                let was = self.np_eingabe(e.last().filter(|_| e.len() > 1));
+                if matches!(w0, "setze" | "set") { Tu::Ersetze(l, n, was) } else { Tu::Fuege(l, n, was) }
+            }
+            "robLists_getIndex" => {
+                let Some(l) = self.np_liste(b, e.first()) else { return };
+                let n = self.np_stelle(l, w.get(1), e.get(1));
+                Tu::Streiche(l, n)
             }
             _ => { self.klage("fehlt", np_text(b)); for r in r { self.np_folge(r); } return; }
         };
@@ -276,6 +384,7 @@ impl Bauer<'_> {
         let ist_start = |s: &J| s.liste().first().is_some_and(|b| b.get("id").str() == "robControls_start");
         let hat = skripte.iter().any(ist_start);
         let mut da = false;
+        for s in skripte { self.np_finde_listen(s.liste()); }
         for s in skripte {
             let start = self.hier();
             let laeuft = !da && (!hat || ist_start(s));

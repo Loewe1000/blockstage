@@ -14,11 +14,14 @@ use crate::bilder::SCHRIFT;
 use crate::feld::{Feld, KISTE, ROBO};
 use crate::json::{schreib_liste, schreib_text, schreib_zahl};
 use crate::programm::*;
+use crate::punkte::{grob, raster, schnitt, Lage, Tinte};
 
 pub const BILDER: f64 = 30.0;
 /// Runden je Bild, wenn sich nichts Sichtbares tut. In Scratch begrenzt das
 /// die Rechenzeit des Geraets, hier eine feste Zahl.
 const RUNDEN: u32 = 500;
+/// Und so viele, wenn dabei Bildpunkte verglichen werden, was auch Scratch bremst.
+const RUNDEN_PUNKTE: u32 = 20;
 /// Bloecke je Bild. Danach ist das Bild fertig, komme, was wolle.
 const DECKEL: u32 = 100_000;
 const TIEFE: usize = 2_000;
@@ -189,6 +192,10 @@ pub struct Maschine {
     tat: bool,
     neu_malen: bool,
     im_bild_bloecke: u32,
+    /// Welche Figur ein Skript in diesem Bild vorfuehrt: Skript, Figur.
+    vorn: Vec<(usize, usize)>,
+    /// Der Faden, der den letzten Block ausgefuehrt hat.
+    letzter: u32,
     uhr_ab: u32,
     pub frage: Option<(u32, String)>,
     pub antwort: String,
@@ -204,6 +211,14 @@ pub struct Maschine {
     pub f: Option<Feld>,
     /// Von Hand angehalten: Dann gibt es kein Ergebnis.
     gehalten: bool,
+    tinte: Tinte,
+    /// Antworten auf Vergleiche von Bildpunkten, solange sich nichts bewegt.
+    gemerkt: Vec<([u64; 9], bool)>,
+    punkte_im_bild: bool,
+    /// Millisekunden seit 1970 nach der Uhr an der Wand, als der Lauf begann.
+    pub datum: f64,
+    /// Skripte, deren Uhr schon ueber ihrer Marke steht.
+    abgelaufen: Vec<usize>,
 }
 
 fn sauber(z: f64) -> f64 {
@@ -299,6 +314,7 @@ fn rgb_hsv(c: [u8; 3]) -> [f64; 3] {
         else { (r - g) / d + 4.0 };
     [h / 6.0 * 100.0, if hi == 0.0 { 0.0 } else { d / hi * 100.0 }, hi * 100.0]
 }
+fn zahl(c: [u8; 3]) -> u64 { c.iter().fold(0, |a, k| a << 8 | *k as u64) }
 fn farbe(w: &Wert) -> [u8; 3] {
     let t = w.text();
     let t = t.trim();
@@ -360,9 +376,9 @@ impl Maschine {
         let mut m = Maschine {
             p, figuren: vec![], reihe: vec![], listen: vec![], liste_da: vec![], liste_bei: vec![], hintergrund: 0, werte: vec![], sichtbar: vec![], spur: vec![], epoche: 0, faeden: vec![],
             naechster: 1, n: 0, bild: 0, im_bild: false, dran: 0, runde: 0, tat: false, neu_malen: false,
-            im_bild_bloecke: 0, uhr_ab: 0, frage: None, antwort: String::new(), unten: vec![],
+            im_bild_bloecke: 0, vorn: vec![], letzter: 0, uhr_ab: 0, frage: None, antwort: String::new(), unten: vec![],
             maus: (0.0, 0.0, false), wuerfel: 1, meldung: None, schritt: 0, bloecke: 0, blasen: 0,
-            g: Geraet::default(), f: None, gehalten: false,
+            g: Geraet::default(), f: None, gehalten: false, tinte: Tinte::default(), gemerkt: vec![], punkte_im_bild: false, datum: 0.0, abgelaufen: vec![],
         };
         m.zurueck(1);
         m
@@ -372,15 +388,19 @@ impl Maschine {
     pub fn zurueck(&mut self, saat: u64) {
         let eigen: Vec<Wert> = if self.p.eigen.contains(&true) { self.p.variablen.iter().map(|v| v.1.clone()).collect() } else { vec![] };
         self.figuren = self.p.figuren.iter().enumerate().map(|(von, f)| Figur {
-            x: f.x, y: f.y, richtung: richtung(f.richtung), groesse: f.groesse, sichtbar: f.sichtbar, kostuem: 0,
+            x: f.x, y: f.y, richtung: richtung(f.richtung), groesse: f.groesse, sichtbar: f.sichtbar, kostuem: f.kostuem.min(f.kostueme.len().saturating_sub(1)),
             dreh: f.dreh, stift: false, hsv: [66.67, 80.0, 85.0], durchsicht: 0.0, dicke: 1.0, blase: None, blase_nr: 0,
             effekt: [0.0; 3], von, klon: false, weg: false, eigen: eigen.clone(),
         }).collect();
+        for (g, f) in self.figuren.iter_mut().zip(&self.p.figuren) { for (v, w) in &f.werte { if let Some(e) = g.eigen.get_mut(*v) { *e = w.clone(); } } }
         self.reihe = (0..self.figuren.len()).collect();
+        self.reihe.sort_by(|a, b| self.p.figuren[*b].ebene.total_cmp(&self.p.figuren[*a].ebene));
+        self.abgelaufen.clear();
+        self.gemerkt.clear();
         self.listen = self.p.listen.iter().map(|l| l.1.clone()).collect();
         self.liste_da = self.p.listen.iter().map(|l| l.2).collect();
         self.liste_bei = vec![0; self.listen.len()];
-        self.hintergrund = 0;
+        self.hintergrund = self.p.hintergrund;
         self.werte = self.p.variablen.iter().map(|v| v.1.clone()).collect();
         self.sichtbar = self.p.variablen.iter().map(|v| v.2).collect();
         self.spur.clear();
@@ -479,6 +499,7 @@ impl Maschine {
         for f in &mut self.faeden { f.fertig = true; }
         for f in &mut self.figuren { (f.blase, f.effekt, f.weg) = (None, [0.0; 3], f.klon); }
         self.frage = None;
+        self.abgelaufen = self.uhren().collect();
     }
     fn ebenen(&mut self, i: usize, n: f64) {
         let Some(p) = self.reihe.iter().position(|r| *r == i) else { return };
@@ -533,7 +554,10 @@ impl Maschine {
         if self.p.eigen[v] { &self.figuren[i].eigen[v] } else { &self.werte[v] }
     }
 
-    pub fn lebt(&self) -> bool { self.faeden.iter().any(|f| !f.fertig) || self.klingt() || self.g.schlange.iter().any(|n| *n > 0) }
+    pub fn lebt(&self) -> bool { self.faeden.iter().any(|f| !f.fertig) || self.klingt() || self.g.schlange.iter().any(|n| *n > 0) || self.uhr_offen() }
+    /// Wartet noch ein Skript darauf, dass die Stoppuhr seine Marke erreicht?
+    fn uhr_offen(&self) -> bool { self.uhr_ab > 0 && self.uhren().any(|i| !self.abgelaufen.contains(&i)) }
+    fn uhren(&self) -> impl Iterator<Item = usize> + '_ { (0..self.p.skripte.len()).filter(|i| matches!(self.p.skripte[*i].kopf, Kopf::Uhr(_))) }
 
     /// Spielt eine Melodie, die irgendwann aufhoert?
     fn klingt(&self) -> bool {
@@ -550,7 +574,7 @@ impl Maschine {
 
     /// Auch wenn gerade nichts laeuft, kann ein Kopfblock noch auf etwas warten.
     pub fn horcht(&self) -> bool {
-        self.p.skripte.iter().any(|s| matches!(s.kopf, Kopf::Taste(_) | Kopf::Klick | Kopf::Druck(_) | Kopf::Geste(_)))
+        self.p.skripte.iter().any(|s| matches!(s.kopf, Kopf::Taste(_) | Kopf::Klick | Kopf::Grund | Kopf::Uhr(_) | Kopf::Druck(_) | Kopf::Geste(_)))
     }
 
     pub fn halt(&mut self) {
@@ -616,8 +640,11 @@ impl Maschine {
         self.maus.2 = unten;
         if !unten { return; }
         let (x, y, _) = self.maus;
-        let oben = self.reihe.iter().copied().find(|&i| self.figuren[i].sichtbar && !self.figuren[i].weg && self.umriss(i).abstand(x, y) == 0.0);
-        if let Some(o) = oben { self.wecke(|s| s.kopf == Kopf::Klick, true, Some(o)); }
+        let oben = self.reihe.iter().copied().find(|&i| self.figuren[i].sichtbar && !self.figuren[i].weg && self.deckt(i, x, y));
+        match oben {
+            Some(o) => { self.wecke(|s| s.kopf == Kopf::Klick, true, Some(o)); }
+            None => { self.wecke(|s| s.kopf == Kopf::Grund, true, None); }
+        }
     }
     pub fn antworte(&mut self, t: &str) {
         if self.frage.take().is_some() { self.antwort = t.into(); }
@@ -634,28 +661,130 @@ impl Maschine {
             Dreh::Fest => (0.0, false),
         }
     }
-    fn umriss(&self, i: usize) -> Umriss {
+    fn kostuem(&self, i: usize) -> Option<&Kostuem> { let f = &self.figuren[i]; self.p.figuren[f.von].kostueme.get(f.kostuem) }
+    /// Wo die Mitte des Bildes liegt: Der Drehpunkt kann woanders sein.
+    fn mitte(&self, i: usize) -> (f64, f64) {
         let f = &self.figuren[i];
-        let (b, h, rund) = self.p.figuren[f.von].kostueme.get(f.kostuem).map(|k| (k.b, k.h, k.rund)).unwrap_or((1.0, 1.0, false));
-        let g = f.groesse / 200.0;
-        Umriss { x: f.x, y: f.y, b: b * g, h: h * g, w: self.lage(i).0, rund }
+        let Some(k) = self.kostuem(i).filter(|k| k.mx != 0.0 || k.my != 0.0) else { return (f.x, f.y) };
+        let (dreh, spiegel) = self.lage(i);
+        let g = f.groesse / 100.0;
+        let (u, v) = (if spiegel { -k.mx } else { k.mx } * g, k.my * g);
+        let (s, c) = dreh.to_radians().sin_cos();
+        (f.x + u * c + v * s, f.y - u * s + v * c)
     }
-    fn am_rand(&self, i: usize) -> bool {
+    fn umriss(&self, i: usize) -> Umriss {
+        let (b, h, rund) = self.kostuem(i).map(|k| (k.b, k.h, k.rund)).unwrap_or((1.0, 1.0, false));
+        let g = self.figuren[i].groesse / 200.0;
+        let (x, y) = self.mitte(i);
+        Umriss { x, y, b: b * g, h: h * g, w: self.lage(i).0, rund }
+    }
+    /// Die Figur mit ihren Bildpunkten.
+    fn bild_von(&self, i: usize) -> Lage<'_> {
+        let f = &self.figuren[i];
+        let (x, y) = self.mitte(i);
+        let (dreh, spiegel) = self.lage(i);
+        let (m, b, h) = self.kostuem(i).map_or((None, 1.0, 1.0), |k| (k.maske.as_ref(), k.b, k.h));
+        let g = f.groesse / 100.0;
+        Lage::neu(m, x, y, dreh, spiegel, b * g, h * g, farbmatrix(&f.effekt), 1.0 - f.effekt[2] / 100.0)
+    }
+    /// Zaehlen beim Beruehren die Bildpunkte oder der Umriss?
+    fn punktgenau(&self, i: usize) -> bool { self.kostuem(i).is_some_and(|k| k.maske.is_some() && !k.rund) }
+    fn deckt(&self, i: usize, x: f64, y: f64) -> bool {
+        if self.punktgenau(i) { self.bild_von(i).bei(x, y).is_some() } else { self.umriss(i).abstand(x, y) == 0.0 }
+    }
+    /// Dieselbe Frage im selben Bild noch einmal: Die Antwort steht schon da.
+    fn einmal(&mut self, i: usize, was: [u64; 3], rechne: impl FnOnce(&mut Self) -> bool) -> bool {
+        self.punkte_im_bild = true;
+        let f = &self.figuren[i];
+        let k = [i as u64, was[0], was[1], was[2], f.x.to_bits(), f.y.to_bits(), f.richtung.to_bits(), f.groesse.to_bits(), f.kostuem as u64];
+        if let Some(g) = self.gemerkt.iter().find(|g| g.0 == k) { return g.1; }
+        let w = rechne(self);
+        if self.gemerkt.len() >= 400 { self.gemerkt.clear(); }
+        self.gemerkt.push((k, w));
+        w
+    }
+    fn trifft_eine(&mut self, i: usize, art: usize) -> bool {
+        if !self.figuren[i].sichtbar { return false; }
+        let genau = self.punktgenau(i) || (0..self.figuren.len()).any(|k| self.figuren[k].von == art && self.punktgenau(k));
+        let suche = |m: &mut Self| (0..m.figuren.len()).any(|k| { let g = &m.figuren[k]; k != i && g.von == art && g.sichtbar && !g.weg && m.treffen_sich(i, k) });
+        if genau { self.einmal(i, [0, art as u64, 0], suche) } else { suche(self) }
+    }
+    fn treffen_sich(&self, i: usize, k: usize) -> bool {
+        let (a, b) = (self.umriss(i), self.umriss(k));
+        if !a.trifft(&b) { return false; }
+        let (pa, pb) = (self.punktgenau(i), self.punktgenau(k));
+        if !pa && !pb { return true; }
+        let (la, lb) = (self.bild_von(i), self.bild_von(k));
+        let kasten = |u: &Umriss| { let (b, h) = u.weite(); [u.x - b, u.x + b, u.y - h, u.y + h] };
+        let r = schnitt(if pa { la.kasten() } else { kasten(&a) }, if pb { lb.kasten() } else { kasten(&b) });
+        raster(r).any(|(x, y)| (if pa { la.bei(x, y).is_some() } else { a.abstand(x, y) == 0.0 }) && (if pb { lb.bei(x, y).is_some() } else { b.abstand(x, y) == 0.0 }))
+    }
+    /// Beruehrt die Figur eine Farbe, wahlweise nur mit den Stellen, die selbst
+    /// die Farbe `an` haben? Gesehen wird, was ohne sie auf der Buehne waere.
+    fn sieht_farbe(&mut self, i: usize, an: Option<[u8; 3]>, farbe: [u8; 3]) -> bool {
+        self.trage_tinte_nach();
+        let (ziel, an) = (grob(farbe), an.map(grob));
+        let ich = self.bild_von(i);
+        let alle: Vec<_> = self.reihe.iter().filter(|k| **k != i && self.figuren[**k].sichtbar && !self.figuren[**k].weg)
+            .map(|k| self.bild_von(*k)).filter(|l| l.m.is_some() && l.deckt > 0.0).map(|l| (l.kasten(), l)).collect();
+        let grund = self.p.gruende.get(self.hintergrund).and_then(|g| g.as_ref());
+        raster(ich.kasten()).any(|(x, y)| {
+            let Some(c) = ich.bei(x, y) else { return false };
+            if an.is_some_and(|a| a != grob(c)) { return false; }
+            // Von vorn nach hinten, bis nichts mehr durchscheint.
+            let (mut s, mut frei) = ([0.0; 3], 1.0);
+            let mut lege = |c: [u8; 3], d: f64| { for k in 0..3 { s[k] += c[k] as f64 * d * frei; } frei *= 1.0 - d; frei > 0.0 };
+            let mut weiter = true;
+            for (k, l) in &alle {
+                if x < k[0] || x > k[1] || y < k[2] || y > k[3] { continue; }
+                if let Some(c) = l.bei(x, y) { weiter = lege(c, l.deckt); if !weiter { break; } }
+            }
+            if weiter { if let Some((c, d)) = self.tinte.bei(x, y) { weiter = lege(c, d); } }
+            if weiter { if let Some(c) = grund.and_then(|g| g.als_grund(x, y)) { weiter = lege(c, 1.0); } }
+            if weiter { lege([255; 3], 1.0); }
+            grob(s.map(|z| z.round() as u8)) == ziel
+        })
+    }
+    /// Was der Stift seit der letzten Frage gemalt hat.
+    fn trage_tinte_nach(&mut self) {
+        if self.tinte.epoche != self.epoche { self.tinte.leere(self.epoche); }
+        for s in &self.spur[self.tinte.bis..] {
+            match s {
+                Spur::Linie { x1, y1, x2, y2, farbe, deckt, dicke } => self.tinte.strich([*x1, *y1, *x2, *y2], *dicke, *farbe, *deckt),
+                Spur::Abdruck { figur, kostuem, x, y, dreh, spiegel, groesse, effekt } => {
+                    let Some(k) = self.p.figuren[*figur].kostueme.get(*kostuem) else { continue };
+                    let g = groesse / 100.0;
+                    let l = Lage::neu(k.maske.as_ref(), *x, *y, *dreh, *spiegel, k.b * g, k.h * g, farbmatrix(effekt), 1.0 - effekt[2] / 100.0);
+                    for (x, y) in raster(l.kasten()) { if let Some(c) = l.bei(x, y) { self.tinte.tupfe(x, y, c, l.deckt); } }
+                }
+            }
+        }
+        self.tinte.bis = self.spur.len();
+    }
+    /// Was sie auf der Buehne einnimmt: links, rechts, unten, oben.
+    fn kasten(&self, i: usize) -> [f64; 4] {
+        if self.kostuem(i).is_some_and(|k| k.genau && k.maske.is_some()) { return self.bild_von(i).kasten(); }
         let u = self.umriss(i);
         let (b, h) = u.weite();
-        u.x - b < -240.0 || u.x + b > 240.0 || u.y - h < -180.0 || u.y + h > 180.0
+        [u.x - b, u.x + b, u.y - h, u.y + h]
+    }
+    fn am_rand(&self, i: usize) -> bool {
+        let k = self.kasten(i);
+        k[0] < -240.0 || k[1] > 240.0 || k[2] < -180.0 || k[3] > 180.0
     }
     /// Versetzen. Ein Zipfel bleibt immer auf der Buehne, und der Stift zieht mit.
     fn setze(&mut self, i: usize, x: f64, y: f64) {
-        let (b, h) = self.umriss(i).weite();
-        let (rx, ry) = (240.0 + b - b.min(15.0), 180.0 + h - h.min(15.0));
-        let nx = sauber(if x.is_finite() { x.clamp(-rx, rx) } else { self.figuren[i].x });
-        let ny = sauber(if y.is_finite() { y.clamp(-ry, ry) } else { self.figuren[i].y });
+        let k = self.kasten(i);
         let f = &mut self.figuren[i];
         let (ax, ay) = (f.x, f.y);
-        f.x = nx;
-        f.y = ny;
-        if f.stift && (ax != nx || ay != ny) { self.male(i, ax, ay); }
+        let halte = |z: f64, alt: f64, u: f64, o: f64, g: f64| {
+            if !z.is_finite() { return alt; }
+            let (u, o) = (u - alt, o - alt);
+            let zipfel = ((o - u) / 2.0).min(15.0);
+            sauber(z.clamp(zipfel - g - o, g - zipfel - u))
+        };
+        (f.x, f.y) = (halte(x, ax, k[0], k[1], 240.0), halte(y, ay, k[2], k[3], 180.0));
+        if f.stift && (ax != f.x || ay != f.y) { self.male(i, ax, ay); }
         self.neu_malen |= self.figuren[i].sichtbar || self.figuren[i].stift;
     }
     fn male(&mut self, i: usize, ax: f64, ay: f64) {
@@ -671,18 +800,17 @@ impl Maschine {
     /// Am Rand umkehren: Einfall gleich Ausfall, danach ganz auf die Buehne.
     fn pralle(&mut self, i: usize) {
         if !self.am_rand(i) { return; }
-        let u = self.umriss(i);
-        let (b, h) = u.weite();
+        let k = self.kasten(i);
         // Wie weit steht sie ueber? Die am weitesten ueberstehende Seite zaehlt.
-        let ueber = [(-240.0 - (u.x - b), 0), (u.x + b - 240.0, 1), (-180.0 - (u.y - h), 2), (u.y + h - 180.0, 3)];
+        let ueber = [(-240.0 - k[0], 0), (k[1] - 240.0, 1), (-180.0 - k[2], 2), (k[3] - 180.0, 3)];
         let seite = ueber.iter().fold(ueber[0], |m, x| if x.0 > m.0 { *x } else { m }).1;
         let (s, c) = self.figuren[i].richtung.to_radians().sin_cos();
         let (dx, dy) = match seite { 0 => (s.abs(), c), 1 => (-s.abs(), c), 2 => (s, c.abs()), _ => (s, -c.abs()) };
         self.drehe_auf(i, sauber(dx.atan2(dy).to_degrees()));
-        let (b, h) = self.umriss(i).weite();
-        let (gx, gy) = ((240.0 - b).max(0.0), (180.0 - h).max(0.0));
+        let k = self.kasten(i);
+        let hinein = |u: f64, o: f64, g: f64| if o - u > 2.0 * g { -(u + o) / 2.0 } else { (-g - u).max(0.0) + (g - o).min(0.0) };
         let f = &self.figuren[i];
-        let (x, y) = (f.x.clamp(-gx, gx), f.y.clamp(-gy, gy));
+        let (x, y) = (f.x + hinein(k[0], k[1], 240.0), f.y + hinein(k[2], k[3], 180.0));
         self.setze(i, x, y);
     }
 
@@ -708,7 +836,7 @@ impl Maschine {
             Eigen::Richtung => f.richtung,
             Eigen::Groesse => f.groesse.round(),
             Eigen::KostuemNr => f.kostuem as f64 + 1.0,
-            Eigen::KostuemName => return Wert::Text(self.p.figuren[f.von].kostueme[f.kostuem].name.clone()),
+            Eigen::KostuemName => return Wert::Text(self.kostuem(i).map(|k| k.name.clone()).unwrap_or_default()),
         })
     }
     fn gedrueckt(&self, t: &str) -> bool {
@@ -792,16 +920,20 @@ impl Maschine {
                 Wahr(self.gedrueckt(&taste(&t).unwrap_or(t)))
             }
             Aus::BeruehrtRand => Wahr(self.am_rand(i)),
-            Aus::BeruehrtMaus => Wahr(self.umriss(i).abstand(self.maus.0, self.maus.1) == 0.0),
+            Aus::BeruehrtMaus => Wahr(self.deckt(i, self.maus.0, self.maus.1)),
+            Aus::BeruehrtFarbe(f) => { let f = farbe(&self.rechne(f, i, r)); Wahr(self.einmal(i, [1, 0, zahl(f)], |m| m.sieht_farbe(i, None, f))) }
+            Aus::FarbeBeruehrt(a, f) => { let (a, f) = (farbe(&self.rechne(a, i, r)), farbe(&self.rechne(f, i, r))); Wahr(self.einmal(i, [2, zahl(a), zahl(f)], |m| m.sieht_farbe(i, Some(a), f))) }
+            Aus::FremdVar(v, f) => self.lies_var(*v, *f).clone(),
+            Aus::Kalender(k) => Zahl(kalender(self.datum + self.bild as f64 / BILDER * 1000.0, *k)),
             // Auch ihre Klone zaehlen, und bei der eigenen Figur alle ausser mir.
-            Aus::BeruehrtFigur(f) => Wahr(self.figuren[i].sichtbar && self.figuren.iter().enumerate().any(|(k, g)| k != i && g.von == *f
-                && g.sichtbar && !g.weg && self.umriss(i).trifft(&self.umriss(k)))),
+            Aus::BeruehrtFigur(f) => Wahr(self.trifft_eine(i, *f)),
             Aus::Element(l, n) => { let n = self.rechne(n, i, r); self.stelle_in(*l, &n, 0).map_or(Text(String::new()), |p| self.listen[*l][p].clone()) }
             Aus::Nimm(l, n) => {
                 let n = self.rechne(n, i, r);
                 match self.stelle_in(*l, &n, 0) { Some(p) => { self.merke_liste(*l, p); self.listen[*l].remove(p) } None => Text(String::new()) }
             }
             Aus::Position(l, w) => { let w = self.rechne(w, i, r); Zahl(self.listen[*l].iter().position(|x| vergleiche(x, &w).is_eq()).map_or(0.0, |p| p as f64 + 1.0)) }
+            Aus::Letzte(l, w) => { let w = self.rechne(w, i, r); Zahl(self.listen[*l].iter().rposition(|x| vergleiche(x, &w).is_eq()).map_or(0.0, |p| p as f64 + 1.0)) }
             Aus::Lang(l) => Zahl(self.listen[*l].len() as f64),
             Aus::Hat(l, w) => { let w = self.rechne(w, i, r); Wahr(self.listen[*l].iter().any(|x| vergleiche(x, &w).is_eq())) }
             // Lauter einzelne Zeichen ergeben ein Wort, sonst stehen Leerzeichen dazwischen.
@@ -839,23 +971,56 @@ impl Maschine {
         self.aufraeumen();
         self.bild += 1;
         self.im_bild = true;
+        self.punkte_im_bild = false;
+        self.gemerkt.clear();
+        self.vorn.clear();
         (self.dran, self.runde, self.tat, self.neu_malen, self.im_bild_bloecke) = (0, 0, false, false, 0);
         // Eine gehaltene Taste loest ihren Kopfblock nach einer halben Sekunde
         // weiter aus, wie es die Tastatur auch taete.
         let gehalten: Vec<String> = self.unten.iter().filter(|u| self.bild - u.1 > 15).map(|u| u.0.clone()).collect();
         for t in gehalten { self.taste_wecken(&t); }
         self.schlange_abbauen();
+        // Uhren loesen aus, wenn sie ihre Marke ueberschreiten, nicht solange sie darueber sind.
+        if self.uhr_ab > 0 {
+            let uhr = self.bild.saturating_sub(self.uhr_ab) as f64 / BILDER;
+            for i in 0..self.p.skripte.len() {
+                let Kopf::Uhr(marke) = self.p.skripte[i].kopf else { continue };
+                let drueber = uhr > marke;
+                if !drueber { self.abgelaufen.retain(|a| *a != i); }
+                else if !self.abgelaufen.contains(&i) { self.abgelaufen.push(i); let start = self.p.skripte[i].start; self.wecke(|s| s.start == start, false, None); }
+            }
+        }
     }
 
-    /// Ein Teilschritt. Hoechstens ein Block laeuft.
+    /// Laeuft dasselbe Skript in diesem Bild schon bei einer anderen Figur?
+    /// Klone tun dasselbe zur selben Zeit; gezaehlt und gezeigt wird darum nur
+    /// der erste, sonst kaemen sie im langsamen Tempo nacheinander dran.
+    fn mitlaeufer(&self, r: usize) -> bool {
+        let f = &self.faeden[r];
+        self.vorn.iter().any(|v| v.0 == f.skript && v.1 != f.figur)
+    }
+
+    /// Ein Teilschritt. Hoechstens ein Block laeuft, dazu die Klone, die ihn
+    /// mit ausfuehren.
     pub fn mikro(&mut self) -> Nach {
+        let n = self.einer();
+        if matches!(n, Nach::Block) {
+            while self.dran < self.faeden.len() && self.im_bild_bloecke < DECKEL && self.f.is_none() {
+                if self.faeden[self.dran].fertig { self.dran += 1; continue; }
+                if !self.mitlaeufer(self.dran) { break; }
+                self.lauf(self.dran);
+            }
+        }
+        n
+    }
+    fn einer(&mut self) -> Nach {
         self.n += 1;
         if !self.im_bild { self.neues_bild(); }
         loop {
             if self.dran >= self.faeden.len() {
                 self.faeden.retain(|f| !f.fertig);
                 self.dran = 0;
-                let weiter = self.tat && !self.neu_malen && self.runde < RUNDEN && !self.faeden.is_empty();
+                let weiter = self.tat && !self.neu_malen && self.runde < (if self.punkte_im_bild { RUNDEN_PUNKTE } else { RUNDEN }) && !self.faeden.is_empty();
                 if !weiter {
                     self.im_bild = false;
                     return if self.lebt() { Nach::Bild } else { Nach::Ruhe };
@@ -890,6 +1055,7 @@ impl Maschine {
             Warten::Gleiten { x0, y0, x1, y1, ab, dauer } => {
                 let p = ((bild - ab) as f64 / *dauer as f64).min(1.0);
                 self.setze(i, x0 + (x1 - x0) * p, y0 + (y1 - y0) * p);
+                self.gemerkt.clear();
                 // Am Ziel, aber der naechste Block kommt erst im naechsten
                 // Teilschritt, damit man das Ziel fuer sich sehen kann.
                 if p >= 1.0 { return Some(Nach::Wartet); }
@@ -926,7 +1092,11 @@ impl Maschine {
             self.faeden[r].pc = pc + 1;
             self.im_bild_bloecke += 1;
             if op.zeile > 0 { self.faeden[r].zeile = op.zeile; }
+            // Hat dieser Block etwas Sichtbares geaendert, gelten die Vergleiche nicht mehr.
+            let bisher = std::mem::replace(&mut self.neu_malen, false);
             let mut ab = self.tue(&op, i, r, pc);
+            if self.neu_malen { self.gemerkt.clear(); }
+            self.neu_malen |= bisher;
             // Der Roboter ist gescheitert: Hier endet alles.
             if self.f.as_ref().is_some_and(|f| f.aus.is_some()) {
                 for f in &mut self.faeden { f.fertig = true; }
@@ -937,7 +1107,12 @@ impl Maschine {
                 // Eine Bedingung, die noch nicht gilt, ist Warten und keine Tat.
                 if ab && self.faeden.get(r).is_some_and(|f| f.pc == pc) { return Some(Nach::Wartet); }
                 self.tat = true;
-                if self.figuren[i].von == 0 { self.schritt = op.zeile; self.bloecke += 1; return Some(Nach::Block); }
+                // `tue` kann Faeden beenden, aber keinen verschieben.
+                if self.mitlaeufer(r) { return Some(Nach::Fremd); }
+                let f = &self.faeden[r];
+                if !self.vorn.iter().any(|v| v.0 == f.skript) { self.vorn.push((f.skript, f.figur)); }
+                self.letzter = f.nr;
+                if self.figuren[i].von == 0 && op.zeile < VERDECKT { self.schritt = op.zeile; self.bloecke += 1; return Some(Nach::Block); }
                 return Some(Nach::Fremd);
             }
             if ab || self.faeden[r].fertig { return None; }
@@ -1153,8 +1328,9 @@ impl Maschine {
             Tu::StiftLoeschen => { self.spur.clear(); self.epoche += 1; self.neu_malen = true; }
             Tu::Abdruck => {
                 let (dreh, spiegel) = self.lage(i);
+                let (x, y) = self.mitte(i);
                 let f = &self.figuren[i];
-                self.spur.push(Spur::Abdruck { figur: f.von, kostuem: f.kostuem, x: f.x, y: f.y, dreh, spiegel, groesse: f.groesse, effekt: f.effekt });
+                self.spur.push(Spur::Abdruck { figur: f.von, kostuem: f.kostuem, x, y, dreh, spiegel, groesse: f.groesse, effekt: f.effekt });
                 self.neu_malen = true;
             }
             Tu::Stift(an) => {
@@ -1214,6 +1390,13 @@ impl Maschine {
                 if let Some(p) = self.stelle_in(*l, &n, 0) { self.listen[*l][p] = w; self.merke_liste(*l, p); }
             }
             Tu::Kehre(l) => { self.listen[*l].reverse(); self.merke_liste(*l, 0); }
+            Tu::Fuelle(l, a, n) => {
+                let w = self.rechne(a, i, r);
+                let n = z!(n).clamp(0.0, LAENGE as f64) as usize;
+                self.listen[*l] = vec![w; n];
+                self.merke_liste(*l, 0);
+            }
+            Tu::Kopiere(l, von) => { self.listen[*l] = self.listen[*von].clone(); self.merke_liste(*l, 0); }
             Tu::ListeZeigen(l, an) => { self.liste_da[*l] = *an; self.neu_malen = true; }
             Tu::Raus(zaehler, ende) => {
                 let f = &mut self.faeden[r];
@@ -1289,9 +1472,17 @@ impl Maschine {
             (false, false) => {}
         }
     }
+    /// Laeuft hier ein Skript, dessen Bloecke dastehen?
+    fn gezeigt(&self, f: &Faden) -> bool { !f.fertig && self.figuren[f.figur].von == 0 && self.p.ops[self.p.skripte[f.skript].start].zeile < VERDECKT }
     /// Gleitet die gezeigte Figur gerade?
     pub fn gleitet(&self) -> bool {
-        self.faeden.iter().any(|f| self.figuren[f.figur].von == 0 && !f.fertig && matches!(f.warten, Warten::Gleiten { .. } | Warten::Laufschrift { .. } | Warten::Zeichen { .. } | Warten::Klang(_)))
+        // Unter Klonen gleitet immer einer; abzuwarten ist dann nur der letzte Block.
+        let klone = self.figuren.iter().any(|g| g.klon);
+        self.faeden.iter().filter(|f| self.gezeigt(f)).any(|f| match f.warten {
+            Warten::Gleiten { .. } => !klone || f.nr == self.letzter,
+            Warten::Laufschrift { .. } | Warten::Zeichen { .. } | Warten::Klang(_) => true,
+            _ => false,
+        })
     }
 
     // ── Zustand fuer die Buehne ──────────────────────────────────────────────
@@ -1300,14 +1491,14 @@ impl Maschine {
         let mut o = String::with_capacity(512);
         o.push_str(&format!("{{\"n\":{},\"bild\":{},\"lebt\":{},\"schritt\":{},\"zeilen\":", self.n, self.bild, self.lebt(),
             // Ist jedes Skript am Ende, lief kein Block zuletzt: Dann horcht das Programm nur noch.
-            if self.faeden.iter().all(|f| self.figuren[f.figur].von != 0 || f.fertig) { 0 } else { self.schritt }));
+            if self.faeden.iter().all(|f| !self.gezeigt(f)) { 0 } else { self.schritt }));
         let mut z: Vec<u32> = vec![];
-        for f in self.faeden.iter().filter(|f| self.figuren[f.figur].von == 0 && !f.fertig && f.zeile > 0) { if !z.contains(&f.zeile) { z.push(f.zeile); } }
+        for f in self.faeden.iter().filter(|f| self.gezeigt(f) && f.zeile > 0) { if !z.contains(&f.zeile) { z.push(f.zeile); } }
         schreib_liste(&mut o, &z, |o, z| o.push_str(&z.to_string()));
-        let mut l: Vec<_> = self.faeden.iter().filter(|f| f.figur == 0 && !f.fertig)
+        let mut l: Vec<_> = self.faeden.iter().filter(|f| f.figur == 0 && self.gezeigt(f))
             .flat_map(|f| f.schleifen.iter().filter(|s| s.0 != FUGE)).collect();
         // Klone laufen in denselben Schleifen: Je Schleife zaehlt der erste.
-        for s in self.faeden.iter().filter(|f| f.figur != 0 && self.figuren[f.figur].von == 0 && !f.fertig).flat_map(|f| f.schleifen.iter().filter(|s| s.0 != FUGE)) {
+        for s in self.faeden.iter().filter(|f| f.figur != 0 && self.gezeigt(f)).flat_map(|f| f.schleifen.iter().filter(|s| s.0 != FUGE)) {
             if !l.iter().any(|x| x.1 == s.1) { l.push(s); }
         }
         o.push_str(&format!(",\"bloecke\":{},\"schleifen\":", self.bloecke));
@@ -1322,6 +1513,8 @@ impl Maschine {
             let (dreh, spiegel) = self.lage(i);
             o.push_str("{\"x\":"); schreib_zahl(o, f.x);
             o.push_str(",\"y\":"); schreib_zahl(o, f.y);
+            let (px, py) = self.mitte(i);
+            if (px, py) != (f.x, f.y) { o.push_str(",\"px\":"); schreib_zahl(o, px); o.push_str(",\"py\":"); schreib_zahl(o, py); }
             o.push_str(",\"richtung\":"); schreib_zahl(o, f.richtung);
             o.push_str(",\"dreh\":"); schreib_zahl(o, dreh);
             o.push_str(",\"groesse\":"); schreib_zahl(o, f.groesse);
@@ -1375,8 +1568,8 @@ impl Maschine {
         let nr: Vec<usize> = (0..self.werte.len()).filter(|i| !self.p.variablen[*i].0.starts_with('\0')).collect();
         schreib_liste(&mut o, &nr, |o, &i| {
             o.push_str("{\"name\":"); schreib_text(o, &self.p.variablen[i].0);
-            o.push_str(",\"wert\":"); schreib_text(o, &self.lies_var(i, 0).text());
-            o.push_str(",\"anzeige\":"); schreib_text(o, &self.lies_var(i, 0).anzeige());
+            o.push_str(",\"wert\":"); schreib_text(o, &self.lies_var(i, self.p.anzeige_von[i]).text());
+            o.push_str(",\"anzeige\":"); schreib_text(o, &self.lies_var(i, self.p.anzeige_von[i]).anzeige());
             o.push_str(&format!(",\"da\":{}}}", self.sichtbar[i]));
         });
         if !self.listen.is_empty() {
@@ -1457,4 +1650,29 @@ fn effekt(o: &mut String, e: &[f64; 3]) {
     o.push('['); schreib_zahl(o, 1.0 - e[2] / 100.0); o.push(',');
     match m { Some(m) => schreib_liste(o, &m, |o, z| schreib_zahl(o, *z)), None => o.push_str("null") }
     o.push(']');
+}
+
+/// Teile eines Zeitpunkts, gegeben in Millisekunden seit 1970 nach der Uhr an der Wand.
+fn kalender(ms: f64, k: Kalender) -> f64 {
+    let s = (ms / 1000.0).floor() as i64;
+    let tage = s.div_euclid(86400);
+    let rest = s.rem_euclid(86400);
+    // Tage in Jahr, Monat, Tag; das Jahr beginnt dabei im Maerz.
+    let z = tage + 719_468;
+    let e = z.rem_euclid(146_097);
+    let j = (e - e / 1460 + e / 36_524 - e / 146_096) / 365;
+    let t = e - (365 * j + j / 4 - j / 100);
+    let m = (5 * t + 2) / 153;
+    let monat = if m < 10 { m + 3 } else { m - 9 };
+    (match k {
+        Kalender::Seit2000 => return ms / 86_400_000.0 - 10_957.0,
+        Kalender::Jahr => j + z.div_euclid(146_097) * 400 + (monat <= 2) as i64,
+        Kalender::Monat => monat,
+        Kalender::Tag => t - (153 * m + 2) / 5 + 1,
+        // Sonntag ist 1.
+        Kalender::Wochentag => (tage + 4).rem_euclid(7) + 1,
+        Kalender::Stunde => rest / 3600,
+        Kalender::Minute => rest / 60 % 60,
+        Kalender::Sekunde => rest % 60,
+    }) as f64
 }

@@ -14,4 +14,6 @@ mkdir -p "$P/typstage" "$P/blockstage"
 verweis() { [ "$(readlink "$2" 2>/dev/null)" = "$1" ] || ln -sfn "$1" "$2"; }
 verweis "$QUELLE" "$P/typstage/0.7.0"
 verweis "$PWD" "$P/blockstage/0.1.0"
+# Mit BLOCKST=/pfad/zu/preview/blockst/0.4.1 gilt jene Fassung statt der von Universe.
+if [ -n "${BLOCKST:-}" ]; then mkdir -p "$P/blockst"; verweis "$BLOCKST" "$P/blockst/0.4.1"; else rm -f "$P/blockst/0.4.1"; fi
 echo "$PWD/build/pakete"

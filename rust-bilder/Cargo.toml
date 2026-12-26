@@ -1,0 +1,20 @@
+[package]
+name = "blockstage-bilder"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Masks of costumes and files out of Scratch projects, for blockstage's Typst side"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+resvg = { version = "0.51", default-features = false, features = ["raster-images"] }
+miniz_oxide = "0.8"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

@@ -210,7 +210,7 @@ impl Bauer<'_> {
             _ => { self.klage("fehlt", als_text(b)); fest_text("") }
         })
     }
-    fn ab_eins(a: Aus) -> Box<Aus> { Box::new(Aus::Bin(Rechne::Plus, Box::new(a), zahl(1.0))) }
+    pub(super) fn ab_eins(a: Aus) -> Box<Aus> { Box::new(Aus::Bin(Rechne::Plus, Box::new(a), zahl(1.0))) }
     fn mc_fuehler(&mut self, i: usize) -> Aus {
         Self::merke(&mut self.p.fuehler, FUEHLER[i]);
         Aus::Fuehler(i)

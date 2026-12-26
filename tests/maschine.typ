@@ -136,7 +136,7 @@
 
   // ── Aussehen, Fragen, Startwerte ──
   gleich("Kostüm wechseln", lauf("wechsle zum nächsten Kostüm", figure: ("beetle", "beetle2")).figures.first().costume, 2)
-  gleich("Größe und verstecken", (lauf("setze Größe auf (50) %\nändere Größe um (10)\nverstecke dich").figures.first()).pairs().slice(3, 5), (("size", 60), ("visible", false)))
+  gleich("Größe und verstecken", (lauf("setze Größe auf (50) %\nändere Größe um (10)\nverstecke dich").figures.first()).pairs().filter(p => p.first() in ("size", "visible")), (("size", 60), ("visible", false)))
   gleich("Fragen", var("frage [Name?] und warte\nsetze [n v] auf (Antwort)", answers: ("Ada",)), (n: "Ada"))
   gleich("Offene Frage: das Bild davor", lauf("frage [Name?] und warte\nsage [weiter]").running, true)
   gleich("Startwert einer Variable", var("ändere [n v] um (1)", variables: (n: 41)), (n: "42"))

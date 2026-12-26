@@ -417,9 +417,98 @@ async function klonepult(h) {
   const a = await klonstand(p), b = await klonstand(h.c);
   pruefe("Saal zeigt dieselben Klone", a.klone.length > 3 && JSON.stringify(a) === JSON.stringify(b), [a, b]);
 }
+// Eine Figur, die dem Mauszeiger folgt, erst im Saal, dann am Pult.
+async function mauszeiger(h) {
+  await h.auf(19, 1); await h.c.taste("ArrowRight");
+  await h.bis(`${RAHMEN}[0].contentWindow.buehne.lauf.z === "lauf"`);
+  const auf = (x, k, arten) => h.maus("#buehne", k, x, arten);
+  await auf(.75, null, ["mouseMoved"]);
+  await h.bis(`${RAHMEN}[0].contentWindow.buehne.stand.figuren[0].x > 100`, 3000); let a = await h.lies();
+  pruefe("Figur folgt der Maus ohne Klick", Math.abs(a.x - 120) < 3 && Math.abs(a.y) < 3, [a.x, a.y]);
+  await auf(.25, null, ["mousePressed"]); await schlaf(300); await auf(.25, null, ["mouseReleased"]); await schlaf(100); a = await h.lies();
+  pruefe("Maustaste wirkt", Math.abs(a.x + 120) < 3 && a.figuren[0].groesse > 102, [a.x, a.figuren[0].groesse]);
+  await h.c.taste("n"); const p = await h.c.zweites(); await p.ev(FEHLER);
+  await h.bis(`${RAHMEN}.length > 0`, 15000, p); await schlaf(1500); await p.taste("m"); await schlaf(600);
+  if ((await h.lies(0, p)).z !== "lauf") { await h.knopf("haupt", p); await schlaf(300); }
+  await auf(.6, p, ["mouseMoved"]); await schlaf(100); await auf(.7, p, ["mouseMoved"]); await schlaf(800);
+  a = await h.lies(0, p); const b = await h.lies();
+  pruefe("Maus am Pult führt die Figur im Saal", Math.abs(a.x - 96) < 3 && b.x === a.x, [a.x, b.x]);
+  const f = await h.fehler(p); pruefe("keine Skriptfehler am Pult", f.length === 0, f);
+}
+// examples/projekt.typ: ein Scratch-Projekt mit Pfeiltasten und Taste y.
+async function halte(k, t, ms) {
+  const windowsVirtualKeyCode = { ArrowRight: 39, ArrowUp: 38, ArrowDown: 40, y: 89 }[t], text = t.length === 1 ? { text: t } : {};
+  await k.ruf("Input.dispatchKeyEvent", { type: "keyDown", key: t, code: t, windowsVirtualKeyCode, ...text }); await schlaf(ms);
+  await k.ruf("Input.dispatchKeyEvent", { type: "keyUp", key: t, code: t, windowsVirtualKeyCode }); await schlaf(200);
+}
+async function projekt(h) {
+  await h.auf(2, 1); await h.c.taste("ArrowRight");
+  await h.bis(`${RAHMEN}[0].contentWindow.buehne.lauf.z === "lauf"`); await schlaf(300);
+  const ort = await h.ort(), vor = await h.lies();
+  pruefe("Projekt: sechs Münzen als Klone", vor.figuren.filter(f => f.klon && f.sichtbar).length === 6, vor.figuren.length);
+  await halte(h.c, "ArrowRight", 500); const a = await h.lies();
+  pruefe("Projekt: Pfeil bewegt den Käfer", a.x > vor.x + 20 && await h.ort() === ort, [vor.x, a.x, await h.ort()]);
+  await halte(h.c, "ArrowDown", 2500); const b = await h.lies();
+  pruefe("Projekt: die Wand hält ihn auf", b.y < a.y && b.y > -172, [a.y, b.y]);
+  await halte(h.c, "y", 60); const c = await h.lies();
+  pruefe("Projekt: Taste y", c.x === -190 && c.y === -120 && /Neues/.test(c.blase || "") && await h.ort() === ort, [c.x, c.y, c.blase]);
+}
+async function projektpult(h) {
+  await h.auf(2, 1); await h.c.taste("n");
+  const p = await h.c.zweites(); await p.ev(FEHLER);
+  await h.bis(`${RAHMEN}.length > 0`, 15000, p); await schlaf(1500);
+  // Ein Schritt der Folie startet das Spiel; ohne Maus und ohne Taste M gleich steuern.
+  await p.taste("ArrowRight"); await h.bis(`${RAHMEN}[0].contentWindow.buehne.lauf.z === "lauf"`, 6000, p); await schlaf(600);
+  const ort = await h.ort(), vor = await h.lies(0, p);
+  await halte(p, "ArrowRight", 500); await schlaf(500);
+  let a = await h.lies(0, p), b = await h.lies();
+  pruefe("Pult: Pfeil steuert gleich nach dem Start", a.x > vor.x + 20 && b.x === a.x && await h.ort() === ort, [vor.x, a.x, b.x, await h.ort(), await p.ev("document.activeElement.tagName")]);
+  await halte(p, "y", 60); await schlaf(300); a = await h.lies(0, p); b = await h.lies();
+  pruefe("Pult: Taste y", a.x === -190 && b.x === -190 && await h.ort() === ort, [a.x, b.x]);
+  const hin = await p.ev(`(e => e.hidden ? "" : e.textContent)(${RAHMEN}[0].contentDocument.querySelector("#hinweis"))`);
+  pruefe("Pult: kein Hinweis auf M, solange die Tasten schon gelten", hin === "", hin);
+  await p.taste("Escape"); await schlaf(200); await p.taste("ArrowRight"); await schlaf(1200);
+  pruefe("Pult: nach Esc blättert der Pfeil", await h.ort() !== ort, await h.ort());
+  const f = await h.fehler(p); pruefe("keine Skriptfehler am Pult", f.length === 0, f);
+}
+// Die Lage der Bloecke und ob Block n ganz zu sehen ist.
+const sicht = (n, k, h) => (k || h.c).ev(`(() => { const f = ${RAHMEN}[0], d = f.contentDocument, s = d.getElementById("sicht").getBoundingClientRect(),
+  m = d.querySelector("#marken path"), r = m && m.getBoundingClientRect();
+  return { k: +(f.contentWindow.buehne.lauf.lage.k).toFixed(3), x: Math.round(f.contentWindow.buehne.lauf.lage.x), y: Math.round(f.contentWindow.buehne.lauf.lage.y),
+    marke: !r || r.top >= s.top - 6 && r.bottom <= s.bottom + 6, bilder: d.querySelectorAll("#tafel img").length }; })()`);
+async function zoom(h) {
+  await h.auf(20, 1); let a = await sicht(0, null, h);
+  pruefe("Am Anfang alles", a.k === 1 && a.bilder === 1, a);
+  await h.c.taste("PageDown"); let immer = true;
+  for (let i = 0; i < 12; i++) { await schlaf(1000); a = await sicht(0, null, h); immer = immer && a.marke; }
+  pruefe("Folgt dem laufenden Block", a.k > 1.5 && a.y < -20 && immer, [a, immer]);
+  await h.c.taste("PageDown"); await schlaf(900); const b = await sicht(0, null, h);
+  pruefe("Zeigt die Blöcke 20 bis 22", b.k > 1.5 && b.y < a.y, [a, b]);
+  await h.c.taste("PageDown"); await schlaf(900); a = await sicht(0, null, h);
+  pruefe("Und wieder alles", a.k === 1 && a.x === 0 && a.y === 0, a);
+  await h.maus("#tafel img"); await schlaf(900); a = await sicht(0, null, h);
+  pruefe("Ein Klick holt heran", a.k > 1.5, a);
+  await h.maus("#sicht"); await schlaf(900); a = await sicht(0, null, h);
+  pruefe("Ein zweiter geht zurück", a.k === 1, a);
+  await h.auf(20, 3); await schlaf(900); a = await sicht(0, null, h);
+  pruefe("Beim Sprung auf den Schritt gleich dort", a.k === b.k && a.y === b.y, [a, b]);
+}
+async function zoompult(h) {
+  await h.auf(20, 1); await h.c.taste("n");
+  const p = await h.c.zweites(); await p.ev(FEHLER);
+  await h.bis(`${RAHMEN}.length > 0`, 15000, p); await schlaf(1500);
+  await p.taste("m"); await schlaf(300);
+  await h.maus("#tafel img", p); await schlaf(1200);
+  let a = await sicht(0, p, h), b = await sicht(0, null, h);
+  pruefe("Pult: Klick holt auch im Saal heran", a.k > 1.5 && b.k === a.k && b.y === a.y, [a, b]);
+  await h.maus("#sicht", p); await schlaf(1200); a = await sicht(0, p, h); b = await sicht(0, null, h);
+  pruefe("Pult: und wieder zurück", a.k === 1 && b.k === 1, [a, b]);
+  const f = await h.fehler(p); pruefe("keine Skriptfehler am Pult", f.length === 0, f);
+}
 const medienpult = h => medien(h, true), mediensaal = h => medien(h, false);
-const alle = { fuehrung, dazu, leiste, geraete, mediensaal, medienpult, tasten, endlos, frage, einzeln, gleiten, pult, calliope, calliopepult, welten, klone, klonepult };
+const alle = { fuehrung, dazu, leiste, geraete, mediensaal, medienpult, tasten, endlos, frage, einzeln, gleiten, pult, calliope, calliopepult, welten, klone, klonepult, mauszeiger, zoom, zoompult };
+const eigene = { projekt, projektpult };   // brauchen examples/projekt.typ
 const nur = process.argv.slice(3);
-Promise.all(Object.keys(alle).filter(k => !nur.length || nur.includes(k)).map(k =>
-  mit(alle[k]).catch(e => { schlecht++; console.log("FEHLER " + k + ": " + e.stack.split("\n").slice(0, 3).join(" | ")); })))
+Promise.all((nur.length ? nur : Object.keys(alle)).map(k =>
+  mit(alle[k] || eigene[k]).catch(e => { schlecht++; console.log("FEHLER " + k + ": " + e.stack.split("\n").slice(0, 3).join(" | ")); })))
   .then(() => { console.log(gut + " bestanden, " + schlecht + " gescheitert"); process.exit(schlecht ? 1 : 0); });
