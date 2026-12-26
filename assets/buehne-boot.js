@@ -69,6 +69,7 @@ var feld = neu("input", { type: "text", autocomplete: "off", "aria-label": wort(
 neu("button", { type: "button", text: "OK" }, frage).addEventListener("click", antworte);
 
 var hinweis = neu("div", { id: "hinweis", hidden: "" }, buehne);
+if (DATEN.maus) buehne.style.touchAction = "none";
 if (DATEN.uebersprungen.length) buehne.title = DATEN.uebersprungen.join("\n");
 
 document.documentElement.style.setProperty("--wert", DATEN.farben[0]);
@@ -958,6 +959,47 @@ if (NAH) {
     vonHand({ k: NAH.k, x: (NAH.b + 10) / 2 - x * NAH.k, y: (NAH.h + 10) / 2 - y * NAH.k });
   });
   if (NAH.k < 1.1) sicht.classList.add("gross");
+}
+
+// ── Blaettern mit dem Finger ──────────────────────────────────────────────
+// Was im Rahmen beruehrt wird, sieht typstage nicht. Wischen und Tippen gelten
+// darum hier wie auf der Folie, ausser wo die Beruehrung schon etwas bedeutet.
+// Am Pult gehoert der Finger dem Stift, dort blaettert er auch sonst nicht.
+function blaettere(vor) {
+  var t = vor ? "PageDown" : "PageUp";
+  parent.document.dispatchEvent(new KeyboardEvent("keydown", { key: t, code: t, bubbles: true, cancelable: true }));
+}
+// Wie viele Bildpunkte der Folie einer im Rahmen ist, und wo er dort liegt.
+function aufFolie(x) {
+  var f = frameElement.getBoundingClientRect(), a = folie.getBoundingClientRect(), s = f.width / innerWidth;
+  return { s: s, b: a.width, x: f.left + x * s - a.left };
+}
+// 0: gehoert der Buehne, 1: nur Wischen blaettert, 2: Tippen auch.
+function fingerDarf(z) {
+  if (!z || !z.closest || z.closest("button,input,.frei")) return 0;
+  if (z.closest("#buehne")) return DATEN.maus && Z.z === "lauf" ? 0 : 1;
+  if (NAH && z.closest("#sicht")) return lage.k > 1 ? 0 : NAH.k < 1.1 ? 2 : 1;
+  return z.closest("#leiste") ? 1 : 2;
+}
+if (folie && !PULT) {
+  var finger = null;
+  addEventListener("touchstart", function (e) {
+    var t = e.touches[0], d = e.touches.length === 1 ? fingerDarf(e.target) : 0;
+    finger = d ? { x: t.clientX, y: t.clientY, um: Date.now(), darf: d } : null;
+  }, { passive: true });
+  addEventListener("touchmove", function (e) { if (e.touches.length !== 1) finger = null; }, { passive: true });
+  addEventListener("touchcancel", function () { finger = null; }, { passive: true });
+  addEventListener("touchend", function (e) {
+    var a = finger, t = e.changedTouches[0];
+    finger = null;
+    if (!a || !t) return;
+    // Dieselben Schwellen wie in typstage.
+    var o = aufFolie(t.clientX), dx = (t.clientX - a.x) * o.s, dy = (t.clientY - a.y) * o.s, dauer = Date.now() - a.um;
+    if (dauer <= 900 && Math.abs(dx) >= Math.max(48, o.b * .07) && Math.abs(dx) >= Math.abs(dy) * 1.3) { e.preventDefault(); blaettere(dx < 0); }
+    else if (a.darf === 2 && dauer <= 500 && Math.abs(dx) < 12 && Math.abs(dy) < 12) { e.preventDefault(); blaettere(o.x >= o.b * .25); }
+  }, { passive: false });
+  // Neben der grossen Buehne blaettert auch die Maus wie auf der Folie.
+  grund.addEventListener("click", function (e) { var o = aufFolie(e.clientX); blaettere(o.x >= o.b * .25); });
 }
 
 // Im Fuss einer Schleife steht, der wievielte Durchlauf es ist.

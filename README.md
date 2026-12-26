@@ -59,6 +59,8 @@ Each has two companions that need no slide. `scratch-still(..)` is the stage as 
   on step 3, then follows the running block, then shows everything. Clicking a block zooms in on its script.
 - **Large stage:** the last button below the stage lets it fill the slide, for playing a game or for the back row. With
   `zoom: ((2, "stage"), (3, auto))` paging does the same.
+- **Touch:** swiping over the blocks or the stage pages, and so does a tap beside a large stage, left for back. While a
+  program that follows the mouse is running, the finger on the stage belongs to it.
 - **Paging:** `start: 2` starts the program on step 2 of the slide. `steps: ((2, "step"), (3, "step"), (4, "resume"))`
   spreads it over several.
 

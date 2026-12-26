@@ -94,7 +94,8 @@ verschieben. Was am Pult herangeholt wird, folgt im Saal. Auf Papier steht immer
 Mit `"stage"` füllt die Bühne die Folie, so groß es geht; die Knöpfe bleiben darunter. Blöcke und Titel sind so lange
 zugedeckt. Dasselbe macht der letzte Knopf unter der Bühne, und noch einmal gedrückt macht er sie wieder klein. Das geht
 bei jeder Bühne, auch bei Geräten, Roboter und Schildkröte, und mitten im Lauf. Am Pult gedrückt, wächst sie auch im
-Saal. `zoom: "stage"` allein zeigt sie vom Aufruf der Folie an groß. Auf Papier bleibt sie neben den Blöcken.
+Saal. Auf dem Tablet blättert Wischen, ebenso ein Tipp neben die Bühne, links zurück und rechts weiter. Läuft ein
+Programm, das auf den Mauszeiger hört, gehört der Finger auf der Bühne dem Programm. `zoom: "stage"` allein zeigt sie vom Aufruf der Folie an groß. Auf Papier bleibt sie neben den Blöcken.
 
 ## Projektdateien
 

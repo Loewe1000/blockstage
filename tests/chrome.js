@@ -552,8 +552,40 @@ async function grosspult(h) {
   pruefe("Pult: und wieder klein", !a.an && !b.an, [a, b]);
   const f = await h.fehler(p); pruefe("keine Skriptfehler am Pult", f.length === 0, f);
 }
+// Mit dem Finger, von einem Anteil der Folie zu einem anderen.
+async function finger(h) {
+  await h.c.ruf("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+  const zieh = async (x0, x1, y) => {
+    const [l, o, b, t] = await h.c.ev(`(r => [r.left, r.top, r.width, r.height])(document.getElementById("ts-stage").getBoundingClientRect())`);
+    const p = x => [{ x: l + b * x, y: o + t * (y || .5) }];
+    await h.c.ruf("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: p(x0) });
+    if (x1 !== x0) for (let i = 1; i <= 4; i++) await h.c.ruf("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: p(x0 + (x1 - x0) * i / 4) });
+    await h.c.ruf("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await schlaf(900);
+  };
+  const wo = async (was, soll) => pruefe(was, (await h.ort()).endsWith(soll), await h.ort());
+  // Folie 21 folgt der Maus: auf der Buehne gehoert der Finger dem Programm.
+  await h.auf(21, 2);
+  await zieh(.4, .6); await wo("Finger: Wischen gehört dem laufenden Spiel", "21-2");
+  pruefe("Finger: und bewegt die Figur", (await h.lies()).x > 40, (await h.lies()).x);
+  await zieh(.95, .95); await wo("Finger: Tipp rechts neben die große Bühne", "21-3");
+  await h.auf(21, 2); await zieh(.05, .05); await wo("Finger: Tipp links daneben", "slide-21");
+  await zieh(.35, .1); await wo("Finger: Wischen über die Blöcke", "21-2");
+  await h.knopf("haupt"); await schlaf(200);
+  await zieh(.6, .3); await wo("Finger: Wischen über die angehaltene große Bühne", "21-3");
+  await h.auf(21, 2); await h.knopf("haupt"); await schlaf(200);
+  await zieh(.5, .5); await wo("Finger: Tipp auf die Bühne blättert nicht", "21-2");
+  await zieh(.3, .6); await wo("Finger: Wischen zurück", "slide-21");
+  // Folie 20: Bloecke zum Heranholen. Ein Tipp holt heran, verschoben wird nicht geblaettert.
+  await h.auf(20, 1); await h.maus("#tafel img"); await schlaf(900);
+  await zieh(.3, .12); await wo("Finger: herangeholte Blöcke verschieben", "slide-20");
+}
+// Mit der Maus neben die grosse Buehne.
+async function daneben(h) {
+  await h.auf(21, 2);
+  await h.maus("#grund", null, .96); await schlaf(700); pruefe("Klick neben die große Bühne blättert", /21-3$/.test(await h.ort()), await h.ort());
+}
 const medienpult = h => medien(h, true), mediensaal = h => medien(h, false);
-const alle = { fuehrung, dazu, leiste, geraete, mediensaal, medienpult, tasten, endlos, frage, einzeln, gleiten, pult, calliope, calliopepult, welten, klone, klonepult, mauszeiger, zoom, zoompult, gross, grosspult };
+const alle = { fuehrung, dazu, leiste, geraete, mediensaal, medienpult, tasten, endlos, frage, einzeln, gleiten, pult, calliope, calliopepult, welten, klone, klonepult, mauszeiger, zoom, zoompult, gross, grosspult, finger, daneben };
 const eigene = { projekt, projektpult };   // brauchen examples/projekt.typ
 const nur = process.argv.slice(3);
 Promise.all((nur.length ? nur : Object.keys(alle)).map(k =>
