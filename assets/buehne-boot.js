@@ -603,7 +603,9 @@ addEventListener("keyup", function (e) {
 addEventListener("blur", loslassen);
 
 function ort(e) {
-  var r = buehne.getBoundingClientRect();
+  // Wie ein Browser Rechtecke unter `zoom` misst, ist nicht ueberall gleich.
+  var r = buehne.getBoundingClientRect(), g = gross.an && gross.sicht;
+  if (g) r = { left: g[0], top: g[1], width: g[2], height: g[3] };
   return [Math.round((e.clientX - r.left) / r.width * B - B / 2), Math.round(H / 2 - (e.clientY - r.top) / r.height * H)];
 }
 // Je Programmbild zaehlt eine Bewegung. Kommt eine zweite, wartet sie auf das
@@ -720,10 +722,13 @@ function maleFiguren() {
 }
 // Wo ein Scratch-Projekt seine Anzeigen hinlegt, aber nie ueber den Rand hinaus.
 var ORTE = DATEN.programm.orte || {};
+// Masse in den Einheiten der Buehne, wie immer der Browser unter `zoom` zaehlt.
+function breite(d) { return d.offsetWidth * DATEN.buehne.b / buehne.offsetWidth; }
+function hoehe(d) { return d.offsetHeight * DATEN.buehne.b / buehne.offsetWidth; }
 function stelle(d, o) {
   d.classList.add("platz");
-  d.style.left = Math.max(0, Math.min(o.x * E, buehne.clientWidth - d.offsetWidth)) + "px";
-  d.style.top = Math.max(0, Math.min(o.y * E, buehne.clientHeight - d.offsetHeight)) + "px";
+  d.style.left = Math.max(0, Math.min(o.x * E, DATEN.buehne.b - 2 - breite(d))) + "px";
+  d.style.top = Math.max(0, Math.min(o.y * E, DATEN.buehne.h - 2 - hoehe(d))) + "px";
 }
 var altHinter = -1, altListen = "", altBlasen = "", altWerte = "", altMarken = "", altStand = "", altFrage = null;
 function male() {
@@ -780,7 +785,7 @@ function maleBlasen() {
     var m = DATEN.programm.figuren[b[0]].kostueme[b[6]], hb = m.b * b[5] / 200 * .7, hh = m.h * b[5] / 200 * .7;
     var d = neu("div", { class: "blase" + (b[2] ? " denkt" : ""), text: b[1] }, blasen);
     d.style.fontSize = 17 * E + "px";
-    var br = d.offsetWidth, ho = d.offsetHeight, links = (B / 2 + b[3] + hb) * E;
+    var br = breite(d), ho = hoehe(d), links = (B / 2 + b[3] + hb) * E;
     if (links + br > DATEN.buehne.b) links = (B / 2 + b[3] - hb) * E - br;
     d.style.left = Math.max(2, links) + "px";
     d.style.top = Math.max(2, (H / 2 - b[4] - hh) * E - ho) + "px";
@@ -859,7 +864,10 @@ function verfolge() {
 // Mass, unter dem die Knoepfe noch Platz haben. Die Bloecke bleiben an ihrem
 // Ort und werden zugedeckt. typstage setzt die Masse des Rahmens bei jeder
 // Aenderung des Fensters neu; ein Stilblatt mit `!important` geht dem vor.
-var gross = { an: false, g: 1, uhr: 0, ort: "" };
+// Vergroessert wird mit `zoom` und nicht mit `transform`: Safari zeichnet einen
+// Rahmen sonst in seiner Grundgroesse und zieht das fertige Bild unscharf auf.
+// `transform` traegt nur die Fahrt und ist am Ende wieder fort.
+var gross = { an: false, g: 1, uhr: 0, ort: "", l: 0, o: 0, m: 1 };
 var grund = document.body.insertBefore(neu("div", { id: "grund" }), buehne);
 var kasten0 = null, folie = null;
 try { kasten0 = frameElement.parentElement; folie = parent.document.getElementById("ts-stage"); } catch (x) {}
@@ -871,7 +879,7 @@ function stilblatt() {
   s.id = "blockstage-gross";
   s.textContent = "@media screen{.blockstage-kasten{overflow:visible!important;z-index:60!important}"
     + ".blockstage-gross{position:absolute!important;left:var(--bs-x)!important;top:var(--bs-y)!important;"
-    + "width:var(--bs-b)!important;height:var(--bs-h)!important;max-width:none!important;max-height:none!important}}";
+    + "width:var(--bs-b)!important;height:var(--bs-h)!important;max-width:none!important;max-height:none!important;transform:none!important}}";
   d.head.appendChild(s);
 }
 // Die Farbe der Folie ist ihre erste Flaeche. Ist das ein Verlauf oder ein Bild,
@@ -885,24 +893,34 @@ function papier() {
   var t = (getComputedStyle(document.body).color.match(/[\d.]+/g) || [0, 0, 0]).map(Number);
   return t[0] + t[1] + t[2] > 480 ? "#14171c" : "#fff";
 }
-function platziere() {
+// Von wo die Buehne herfaehrt: Ort und Groesse im Rahmen vor der Aenderung.
+function fahre(l, o, g, nl, no, ng) {
+  var b = document.body;
+  b.classList.remove("fahrt");
+  buehne.style.transform = "translate(" + (l - nl) / ng + "px," + (o - no) / ng + "px) scale(" + g / ng + ")";
+  buehne.offsetWidth;
+  b.classList.add("fahrt");
+  buehne.style.transform = "";
+}
+function platziere(fahrt) {
   var f = frameElement, a = folie.getBoundingClientRect(), k = kasten0.getBoundingClientRect();
   if (!a.width || !k.width) return;
   // `aussen`: wie stark die Folie den Kasten vergroessert, `m`: dasselbe fuer den Rahmen.
-  var aussen = k.width / kasten0.offsetWidth, m = aussen * (parseFloat(f.dataset.skala) || 1);
+  var aussen = k.width / kasten0.offsetWidth, m = aussen * (gross.m = parseFloat(f.dataset.skala) || 1);
   var b = a.width / m, h = a.height / m, x = (k.left - a.left) / m, y = (k.top - a.top) / m;
   var ort = [b, h, x, y, aussen, f.style.width].join();
   if (ort === gross.ort) return;
   gross.ort = ort;
   f.style.setProperty("--bs-x", (a.left - k.left) / aussen + "px"); f.style.setProperty("--bs-y", (a.top - k.top) / aussen + "px");
-  f.style.setProperty("--bs-b", b + "px"); f.style.setProperty("--bs-h", h + "px");
+  f.style.setProperty("--bs-b", b * gross.m + "px"); f.style.setProperty("--bs-h", h * gross.m + "px");
   f.classList.add("blockstage-gross"); kasten0.classList.add("blockstage-kasten");
-  document.body.style.cssText = "overflow:visible;left:" + x + "px;top:" + y + "px;right:auto;bottom:auto;width:" + f.style.width + ";height:" + f.style.height;
+  document.body.style.cssText = "overflow:visible;zoom:" + gross.m + ";left:" + x + "px;top:" + y + "px;right:auto;bottom:auto;width:" + f.style.width + ";height:" + f.style.height;
   var rand = h * .03, bu = DATEN.buehne, g = Math.min((h - 2 * rand - 38) / bu.h, (b - 2 * rand) / bu.b);
   var l = (b - bu.b * g) / 2 - x, o = (h - bu.h * g - 38) / 2 - y;
-  gross.g = g;
-  document.body.offsetWidth;   // erst hier stehen, dann von hier aus wachsen
-  buehne.style.transform = "translate(" + (l - bu.x) + "px," + (o - bu.y) + "px) scale(" + g + ")";
+  gross.g = g; gross.l = l; gross.o = o;
+  gross.sicht = [(b - bu.b * g) / 2 * gross.m, (h - bu.h * g - 38) / 2 * gross.m, bu.b * g * gross.m, bu.h * g * gross.m];
+  buehne.style.zoom = g; buehne.style.left = l / g + "px"; buehne.style.top = o / g + "px";
+  if (fahrt) fahre(bu.x, bu.y, 1, l, o, g);
   leiste.style.left = l + "px"; leiste.style.top = o + bu.h * g + 8 + "px"; leiste.style.width = bu.b * g + "px";
   feinheit();
 }
@@ -910,19 +928,19 @@ function vergroessere(an, sofort) {
   if (!folie || an === gross.an) return;
   gross.an = an;
   clearTimeout(gross.uhr);
-  document.body.classList.toggle("fahrt", !sofort);
   malGross(an);
   if (an) {
     stilblatt();
     grund.style.background = papier();
     gross.ort = "";
-    platziere();
+    platziere(!sofort);
     document.body.classList.add("gross");
     return;
   }
   document.body.classList.remove("gross");
   var bu = DATEN.buehne;
-  buehne.style.transform = "";
+  buehne.style.zoom = ""; buehne.style.left = bu.x + "px"; buehne.style.top = bu.y + "px";
+  if (!sofort) fahre(gross.l, gross.o, gross.g, bu.x, bu.y, 1);
   leiste.style.left = bu.x + "px"; leiste.style.top = bu.y + bu.h + 8 + "px"; leiste.style.width = bu.b + "px";
   // Erst wenn alles wieder an seinem Platz ist, schrumpft der Rahmen.
   if (sofort) raeume(); else gross.uhr = setTimeout(raeume, 480);
